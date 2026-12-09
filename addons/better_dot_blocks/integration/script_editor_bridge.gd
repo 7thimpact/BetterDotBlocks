@@ -1,25 +1,50 @@
 @tool
 class_name BetterDotBlocksScriptEditorBridge
 extends RefCounted
-## Bridges BetterDotBlocksWorkspaceView and a mode-swap button into Godot 4's ScriptEditor.
+## Bridges BetterDotBlocksWorkspaceView, mode-swap transitions, and theme/scale sync into Godot 4's ScriptEditor.
 
 const SHOW_BLOCKS_BUTTON_TEXT: String = "Show Blocks"
 const SHOW_TEXT_BUTTON_TEXT: String = "Show Text"
 const ONLINE_DOCUMENTATION_LABEL: String = "Online Docs"
 const STARTING_BLOCK_NODE_ID: int = 1
 const NEXT_SIBLING_INDEX_OFFSET: int = 1
+const SECOND_SIBLING_INDEX_OFFSET: int = 2
+
+const DEFAULT_MINIMUM_VIEWPORT_WIDTH_PIXELS: float = 520.0
+const DEFAULT_MINIMUM_VIEWPORT_HEIGHT_PIXELS: float = 340.0
+const FALLBACK_VIEWPORT_WIDTH_PIXELS: float = 760.0
+const FALLBACK_VIEWPORT_HEIGHT_PIXELS: float = 460.0
+const DEFAULT_STRETCH_RATIO_FRACTION: float = 1.0
+
+const WORKSPACE_METHOD_APPLY_THEME: String = "apply_theme_and_scale"
+const WORKSPACE_METHOD_PALETTE_WIDTH: String = "get_palette_column_width_pixels"
+const WORKSPACE_METHOD_COLLECT_SNAPSHOTS: String = "collect_visible_transition_snapshots"
+
+
+class MountedBridgeControls extends RefCounted:
+	var toolbar_separator: VSeparator = null
+	var swap_mode_button: Button = null
+	var workspace_view: BetterDotBlocksWorkspaceView = null
+	var transition_animator: BetterDotBlocksTransitionAnimator = null
+
+
+class LiveEditorSignalSources extends RefCounted:
+	var base_control: Control = null
+	var editor_settings: EditorSettings = null
+
 
 var _script_editor: ScriptEditor = null
 var _toolbar_container: HBoxContainer = null
 var _tab_container: TabContainer = null
-var _toolbar_separator: VSeparator = null
-var _swap_mode_button: Button = null
-var _workspace_view: BetterDotBlocksWorkspaceView = null
 var _bound_code_edit: CodeEdit = null
+
+var _mounted: MountedBridgeControls = MountedBridgeControls.new()
+var _signal_sources: LiveEditorSignalSources = LiveEditorSignalSources.new()
 
 var _workspace_state: BetterDotBlocksWorkspaceState = null
 var _palette_catalog: BetterDotBlocksPaletteCatalog = null
 var _gdscript_adapter: BetterDotBlocksGdscriptAdapter = BetterDotBlocksGdscriptAdapter.new()
+var _theme_detector: BetterDotBlocksThemeDetector = BetterDotBlocksThemeDetector.new()
 var _is_synchronizing_code: bool = false
 
 
@@ -44,8 +69,14 @@ func attach_to_script_editor(
 	_workspace_state = workspace_state
 	_palette_catalog = palette_catalog
 
+	_theme_detector.synchronize_workspace_theme_and_scale(
+		_workspace_state,
+		_resolve_active_code_edit()
+	)
 	_mount_toolbar_controls()
 	_mount_workspace_view()
+	_mount_transition_animator()
+	refresh_editor_theme_and_scale()
 	_connect_editor_signals()
 	_evaluate_active_editor_tab()
 	return true
@@ -54,17 +85,32 @@ func attach_to_script_editor(
 func toggle_editor_mode() -> void:
 	if _workspace_state == null:
 		return
-	var should_enable_blocks: bool = not _workspace_state.mode.is_block_view
-	set_block_mode_enabled(should_enable_blocks)
+	_complete_active_transition_immediately()
+	var is_enabling_blocks: bool = not _workspace_state.mode.is_block_view
+	_switch_block_mode(is_enabling_blocks, true)
 
 
-func set_block_mode_enabled(enable_blocks: bool) -> void:
+func set_block_mode_enabled(is_block_mode_enabled: bool) -> void:
 	if _workspace_state == null:
 		return
-	if enable_blocks:
-		_enable_block_mode()
+	_complete_active_transition_immediately()
+	_switch_block_mode(is_block_mode_enabled, false)
+
+
+func refresh_editor_theme_and_scale() -> void:
+	if _workspace_state == null:
 		return
-	_disable_block_mode()
+	var active_code_edit: CodeEdit = (
+		_bound_code_edit
+		if is_instance_valid(_bound_code_edit)
+		else _resolve_active_code_edit()
+	)
+	_theme_detector.synchronize_workspace_theme_and_scale(
+		_workspace_state,
+		active_code_edit
+	)
+	_update_workspace_viewport_sizing()
+	_apply_workspace_theme_and_scale()
 
 
 func flush_blocks_to_code_edit() -> void:
@@ -74,7 +120,9 @@ func flush_blocks_to_code_edit() -> void:
 		return
 
 	_is_synchronizing_code = true
-	var document_state: BetterDotBlocksWorkspaceState.WorkspaceDocumentState = _workspace_state.document
+	var document_state: BetterDotBlocksWorkspaceState.WorkspaceDocumentState = (
+		_workspace_state.document
+	)
 	var serialized_source: String = _gdscript_adapter.serialize_blocks_into_source(
 		document_state.root_blocks
 	)
@@ -106,14 +154,23 @@ func reload_blocks_from_active_script() -> void:
 
 
 func get_swap_mode_button() -> Button:
-	return _swap_mode_button
+	return _mounted.swap_mode_button
 
 
 func get_workspace_view() -> Control:
-	return _workspace_view
+	return _mounted.workspace_view
+
+
+func get_transition_animator() -> BetterDotBlocksTransitionAnimator:
+	return _mounted.transition_animator
+
+
+func get_theme_detector() -> BetterDotBlocksThemeDetector:
+	return _theme_detector
 
 
 func detach_from_script_editor() -> void:
+	_complete_active_transition_immediately()
 	if _has_unsynced_block_changes():
 		flush_blocks_to_code_edit()
 
@@ -123,21 +180,36 @@ func detach_from_script_editor() -> void:
 		_tab_container.visible = true
 	if _workspace_state != null:
 		_workspace_state.mode.is_block_view = false
+		_workspace_state.mode.is_transition_animating = false
 
-	_remove_and_free_control(_workspace_view)
-	_remove_and_free_control(_swap_mode_button)
-	_remove_and_free_control(_toolbar_separator)
+	_remove_and_free_control(_mounted.transition_animator)
+	_remove_and_free_control(_mounted.workspace_view)
+	_remove_and_free_control(_mounted.swap_mode_button)
+	_remove_and_free_control(_mounted.toolbar_separator)
 
-	_workspace_view = null
-	_swap_mode_button = null
-	_toolbar_separator = null
+	_mounted.transition_animator = null
+	_mounted.workspace_view = null
+	_mounted.swap_mode_button = null
+	_mounted.toolbar_separator = null
+	_signal_sources.base_control = null
+	_signal_sources.editor_settings = null
 	_bound_code_edit = null
 	_tab_container = null
 	_toolbar_container = null
 	_script_editor = null
 
 
-func _enable_block_mode() -> void:
+func _switch_block_mode(
+	is_block_mode_requested: bool,
+	is_animated_toggle: bool
+) -> void:
+	if is_block_mode_requested:
+		_enable_block_mode(is_animated_toggle)
+		return
+	_disable_block_mode(is_animated_toggle)
+
+
+func _enable_block_mode(is_animated_toggle: bool) -> void:
 	_refresh_active_tab_metadata()
 	if not _workspace_state.mode.can_toggle_active_tab:
 		_update_swap_button_appearance()
@@ -145,24 +217,96 @@ func _enable_block_mode() -> void:
 	if not is_instance_valid(_bound_code_edit):
 		return
 
+	var reference_bounds: Rect2 = _capture_active_viewport_bounds()
 	_workspace_state.mode.is_block_view = true
-	reload_blocks_from_active_script()
-	_apply_panel_visibility(true)
 	_update_swap_button_appearance()
+	refresh_editor_theme_and_scale()
+	reload_blocks_from_active_script()
+
+	var animator: BetterDotBlocksTransitionAnimator = _mounted.transition_animator
+	if not is_animated_toggle or not is_instance_valid(animator):
+		_apply_panel_visibility(true)
+		return
+
+	var snapshots: Array[Dictionary] = _collect_workspace_snapshots()
+	var palette_width_pixels: float = _resolve_palette_column_width_pixels()
+	if animator.can_animate_asynchronously():
+		_hide_panes_for_transition_overlay()
+	animator.play_freeze_transition(
+		_workspace_state,
+		snapshots,
+		palette_width_pixels,
+		reference_bounds,
+		_bound_code_edit,
+		_on_freeze_transition_completed
+	)
 
 
-func _disable_block_mode() -> void:
+func _disable_block_mode(is_animated_toggle: bool) -> void:
+	var reference_bounds: Rect2 = _capture_active_viewport_bounds()
+	var snapshots: Array[Dictionary] = []
+	var palette_width_pixels: float = 0.0
+	var animator: BetterDotBlocksTransitionAnimator = _mounted.transition_animator
+	if is_animated_toggle and is_instance_valid(animator):
+		snapshots = _collect_workspace_snapshots()
+		palette_width_pixels = _resolve_palette_column_width_pixels()
+
 	if _has_unsynced_block_changes():
 		flush_blocks_to_code_edit()
 
 	_workspace_state.mode.is_block_view = false
-	_apply_panel_visibility(false)
 	_update_swap_button_appearance()
+
+	if not is_animated_toggle or not is_instance_valid(animator):
+		_finalize_text_mode_visibility()
+		return
+
+	if animator.can_animate_asynchronously():
+		_hide_panes_for_transition_overlay()
+	animator.play_melt_transition(
+		_workspace_state,
+		snapshots,
+		palette_width_pixels,
+		reference_bounds,
+		_bound_code_edit,
+		_on_melt_transition_completed
+	)
+
+
+func _on_freeze_transition_completed() -> void:
+	if _workspace_state == null or not _workspace_state.mode.is_block_view:
+		return
+	_apply_panel_visibility(true)
+
+
+func _on_melt_transition_completed() -> void:
+	if _workspace_state != null and _workspace_state.mode.is_block_view:
+		return
+	_finalize_text_mode_visibility()
+
+
+func _finalize_text_mode_visibility() -> void:
+	_apply_panel_visibility(false)
 	if is_instance_valid(_bound_code_edit) and _bound_code_edit.is_visible_in_tree():
 		_bound_code_edit.grab_focus()
 
 
+func _complete_active_transition_immediately() -> void:
+	var animator: BetterDotBlocksTransitionAnimator = _mounted.transition_animator
+	if is_instance_valid(animator) and animator.is_transition_running():
+		animator.complete_transition_immediately()
+
+
+func _hide_panes_for_transition_overlay() -> void:
+	if is_instance_valid(_tab_container):
+		_tab_container.visible = false
+	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
+	if is_instance_valid(workspace_view):
+		workspace_view.visible = false
+
+
 func _handle_active_tab_switched() -> void:
+	_complete_active_transition_immediately()
 	if _has_unsynced_block_changes():
 		flush_blocks_to_code_edit()
 	_evaluate_active_editor_tab()
@@ -173,6 +317,7 @@ func _evaluate_active_editor_tab() -> void:
 		return
 
 	_refresh_active_tab_metadata()
+	refresh_editor_theme_and_scale()
 	if not _workspace_state.mode.is_block_view:
 		_apply_panel_visibility(false)
 		_update_swap_button_appearance()
@@ -195,35 +340,139 @@ func _refresh_active_tab_metadata() -> void:
 	var is_supported_script: bool = _gdscript_adapter.supports_script(active_script)
 	var can_toggle_tab: bool = is_supported_script and active_code_edit != null
 
-	var document_state: BetterDotBlocksWorkspaceState.WorkspaceDocumentState = _workspace_state.document
+	var document_state: BetterDotBlocksWorkspaceState.WorkspaceDocumentState = (
+		_workspace_state.document
+	)
 	document_state.active_script = active_script
-	document_state.active_script_path = active_script.resource_path if active_script != null else ""
+	document_state.active_script_path = (
+		active_script.resource_path
+		if active_script != null
+		else ""
+	)
 	_workspace_state.mode.can_toggle_active_tab = can_toggle_tab
 	_bound_code_edit = active_code_edit if can_toggle_tab else null
 
 
-func _apply_panel_visibility(show_blocks: bool) -> void:
+func _apply_panel_visibility(is_showing_blocks: bool) -> void:
+	var animator: BetterDotBlocksTransitionAnimator = _mounted.transition_animator
+	if is_instance_valid(animator) and not animator.is_transition_running():
+		animator.visible = false
 	if is_instance_valid(_tab_container):
-		_tab_container.visible = not show_blocks
-	if is_instance_valid(_workspace_view):
-		_workspace_view.visible = show_blocks
+		_tab_container.visible = not is_showing_blocks
+	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
+	if is_instance_valid(workspace_view):
+		workspace_view.visible = is_showing_blocks
 
 
 func _update_swap_button_appearance() -> void:
-	if not is_instance_valid(_swap_mode_button) or _workspace_state == null:
+	var swap_button: Button = _mounted.swap_mode_button
+	if not is_instance_valid(swap_button) or _workspace_state == null:
 		return
 	var is_showing_blocks: bool = _workspace_state.mode.is_block_view
-	_swap_mode_button.text = SHOW_TEXT_BUTTON_TEXT if is_showing_blocks else SHOW_BLOCKS_BUTTON_TEXT
-	_swap_mode_button.disabled = not _workspace_state.mode.can_toggle_active_tab
+	swap_button.text = (
+		SHOW_TEXT_BUTTON_TEXT
+		if is_showing_blocks
+		else SHOW_BLOCKS_BUTTON_TEXT
+	)
+	swap_button.disabled = not _workspace_state.mode.can_toggle_active_tab
 
 
 func _refresh_workspace_view_safely() -> void:
-	if not is_instance_valid(_workspace_view):
+	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
+	if not is_instance_valid(workspace_view):
 		return
 	var was_synchronizing: bool = _is_synchronizing_code
 	_is_synchronizing_code = true
-	_workspace_view.refresh_document_view()
+	workspace_view.refresh_document_view()
 	_is_synchronizing_code = was_synchronizing
+
+
+func _apply_workspace_theme_and_scale() -> void:
+	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
+	if not is_instance_valid(workspace_view):
+		return
+	if workspace_view.has_method(WORKSPACE_METHOD_APPLY_THEME):
+		workspace_view.call(WORKSPACE_METHOD_APPLY_THEME)
+
+
+func _resolve_palette_column_width_pixels() -> float:
+	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
+	if is_instance_valid(workspace_view) and workspace_view.has_method(WORKSPACE_METHOD_PALETTE_WIDTH):
+		var reported_width: Variant = workspace_view.call(WORKSPACE_METHOD_PALETTE_WIDTH)
+		if typeof(reported_width) == TYPE_FLOAT or typeof(reported_width) == TYPE_INT:
+			var width_pixels: float = float(reported_width)
+			if width_pixels > 1.0:
+				return width_pixels
+
+	var scale_fraction: float = (
+		_workspace_state.compute_effective_scale_fraction()
+		if _workspace_state != null
+		else 1.0
+	)
+	return BetterDotBlocksPaletteTheme.scale_pixels(
+		float(BetterDotBlocksPaletteTheme.PALETTE_DEFAULT_WIDTH_PIXELS),
+		scale_fraction
+	)
+
+
+func _collect_workspace_snapshots() -> Array[Dictionary]:
+	var typed_snapshots: Array[Dictionary] = []
+	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
+	if not is_instance_valid(workspace_view):
+		return typed_snapshots
+	if not workspace_view.has_method(WORKSPACE_METHOD_COLLECT_SNAPSHOTS):
+		return typed_snapshots
+	var raw_result: Variant = workspace_view.call(WORKSPACE_METHOD_COLLECT_SNAPSHOTS)
+	if typeof(raw_result) != TYPE_ARRAY:
+		return typed_snapshots
+	for raw_item: Variant in raw_result:
+		if typeof(raw_item) == TYPE_DICTIONARY:
+			var snapshot_entry: Dictionary = raw_item
+			typed_snapshots.append(snapshot_entry)
+	return typed_snapshots
+
+
+func _capture_active_viewport_bounds() -> Rect2:
+	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
+	if is_instance_valid(workspace_view) and workspace_view.visible and workspace_view.size.x > 1.0:
+		return workspace_view.get_global_rect()
+	if is_instance_valid(_tab_container) and _tab_container.size.x > 1.0:
+		return _tab_container.get_global_rect()
+	if is_instance_valid(workspace_view) and workspace_view.size.x > 1.0:
+		return workspace_view.get_global_rect()
+	return Rect2(
+		Vector2.ZERO,
+		Vector2(FALLBACK_VIEWPORT_WIDTH_PIXELS, FALLBACK_VIEWPORT_HEIGHT_PIXELS)
+	)
+
+
+func _update_workspace_viewport_sizing() -> void:
+	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
+	if not is_instance_valid(workspace_view):
+		return
+	var target_stretch_ratio_fraction: float = DEFAULT_STRETCH_RATIO_FRACTION
+	if is_instance_valid(_tab_container):
+		target_stretch_ratio_fraction = maxf(
+			DEFAULT_STRETCH_RATIO_FRACTION,
+			_tab_container.size_flags_stretch_ratio
+		)
+	workspace_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	workspace_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	workspace_view.size_flags_stretch_ratio = target_stretch_ratio_fraction
+	workspace_view.custom_minimum_size = Vector2(
+		DEFAULT_MINIMUM_VIEWPORT_WIDTH_PIXELS,
+		DEFAULT_MINIMUM_VIEWPORT_HEIGHT_PIXELS
+	)
+
+	var animator: BetterDotBlocksTransitionAnimator = _mounted.transition_animator
+	if is_instance_valid(animator):
+		animator.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		animator.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		animator.size_flags_stretch_ratio = target_stretch_ratio_fraction
+		animator.custom_minimum_size = Vector2(
+			DEFAULT_MINIMUM_VIEWPORT_WIDTH_PIXELS,
+			DEFAULT_MINIMUM_VIEWPORT_HEIGHT_PIXELS
+		)
 
 
 func _has_unsynced_block_changes() -> bool:
@@ -260,29 +509,58 @@ func _extract_active_source_code(code_edit: CodeEdit, active_script: Script) -> 
 
 func _mount_toolbar_controls() -> void:
 	var insertion_index: int = _find_toolbar_insertion_index(_toolbar_container)
-	_toolbar_separator = VSeparator.new()
-	_swap_mode_button = Button.new()
-	_swap_mode_button.text = SHOW_BLOCKS_BUTTON_TEXT
-	_swap_mode_button.disabled = true
-	_swap_mode_button.focus_mode = Control.FOCUS_NONE
+	var separator: VSeparator = VSeparator.new()
+	var swap_button: Button = Button.new()
+	swap_button.text = SHOW_BLOCKS_BUTTON_TEXT
+	swap_button.disabled = true
+	swap_button.focus_mode = Control.FOCUS_NONE
 
-	_toolbar_container.add_child(_toolbar_separator)
-	_toolbar_container.move_child(_toolbar_separator, insertion_index)
-	_toolbar_container.add_child(_swap_mode_button)
-	_toolbar_container.move_child(_swap_mode_button, insertion_index + NEXT_SIBLING_INDEX_OFFSET)
+	_toolbar_container.add_child(separator)
+	_toolbar_container.move_child(separator, insertion_index)
+	_toolbar_container.add_child(swap_button)
+	_toolbar_container.move_child(swap_button, insertion_index + NEXT_SIBLING_INDEX_OFFSET)
+
+	_mounted.toolbar_separator = separator
+	_mounted.swap_mode_button = swap_button
 
 
 func _mount_workspace_view() -> void:
-	_workspace_view = BetterDotBlocksWorkspaceView.new()
-	_workspace_view.visible = false
-	_workspace_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_workspace_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var workspace_view: BetterDotBlocksWorkspaceView = BetterDotBlocksWorkspaceView.new()
+	workspace_view.visible = false
+	workspace_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	workspace_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	workspace_view.custom_minimum_size = Vector2(
+		DEFAULT_MINIMUM_VIEWPORT_WIDTH_PIXELS,
+		DEFAULT_MINIMUM_VIEWPORT_HEIGHT_PIXELS
+	)
 
 	var editor_column_parent: Node = _tab_container.get_parent()
 	var target_index: int = _tab_container.get_index() + NEXT_SIBLING_INDEX_OFFSET
-	editor_column_parent.add_child(_workspace_view)
-	editor_column_parent.move_child(_workspace_view, target_index)
-	_workspace_view.initialize_workspace(_workspace_state, _palette_catalog)
+	editor_column_parent.add_child(workspace_view)
+	editor_column_parent.move_child(workspace_view, target_index)
+	_mounted.workspace_view = workspace_view
+	workspace_view.initialize_workspace(_workspace_state, _palette_catalog)
+
+
+func _mount_transition_animator() -> void:
+	var animator: BetterDotBlocksTransitionAnimator = BetterDotBlocksTransitionAnimator.new()
+	animator.visible = false
+	animator.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	animator.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	animator.custom_minimum_size = Vector2(
+		DEFAULT_MINIMUM_VIEWPORT_WIDTH_PIXELS,
+		DEFAULT_MINIMUM_VIEWPORT_HEIGHT_PIXELS
+	)
+
+	var editor_column_parent: Node = _tab_container.get_parent()
+	var target_index: int = mini(
+		editor_column_parent.get_child_count(),
+		_tab_container.get_index() + SECOND_SIBLING_INDEX_OFFSET
+	)
+	editor_column_parent.add_child(animator)
+	if target_index < editor_column_parent.get_child_count():
+		editor_column_parent.move_child(animator, target_index)
+	_mounted.transition_animator = animator
 
 
 func _connect_editor_signals() -> void:
@@ -290,10 +568,30 @@ func _connect_editor_signals() -> void:
 		_script_editor.editor_script_changed.connect(_on_editor_script_changed)
 	if is_instance_valid(_tab_container) and not _tab_container.tab_changed.is_connected(_on_editor_tab_changed):
 		_tab_container.tab_changed.connect(_on_editor_tab_changed)
-	if is_instance_valid(_swap_mode_button) and not _swap_mode_button.pressed.is_connected(_on_swap_mode_button_pressed):
-		_swap_mode_button.pressed.connect(_on_swap_mode_button_pressed)
-	if is_instance_valid(_workspace_view) and not _workspace_view.blocks_modified.is_connected(_on_workspace_blocks_modified):
-		_workspace_view.blocks_modified.connect(_on_workspace_blocks_modified)
+
+	var swap_button: Button = _mounted.swap_mode_button
+	if is_instance_valid(swap_button) and not swap_button.pressed.is_connected(_on_swap_mode_button_pressed):
+		swap_button.pressed.connect(_on_swap_mode_button_pressed)
+
+	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
+	if is_instance_valid(workspace_view) and not workspace_view.blocks_modified.is_connected(_on_workspace_blocks_modified):
+		workspace_view.blocks_modified.connect(_on_workspace_blocks_modified)
+
+	_connect_theme_and_settings_signals()
+
+
+func _connect_theme_and_settings_signals() -> void:
+	var live_base_control: Control = _theme_detector.fetch_live_base_control()
+	if is_instance_valid(live_base_control):
+		_signal_sources.base_control = live_base_control
+		if not live_base_control.theme_changed.is_connected(_on_editor_theme_or_settings_changed):
+			live_base_control.theme_changed.connect(_on_editor_theme_or_settings_changed)
+
+	var live_settings: EditorSettings = _theme_detector.fetch_live_editor_settings()
+	if live_settings != null:
+		_signal_sources.editor_settings = live_settings
+		if not live_settings.settings_changed.is_connected(_on_editor_theme_or_settings_changed):
+			live_settings.settings_changed.connect(_on_editor_theme_or_settings_changed)
 
 
 func _disconnect_editor_signals() -> void:
@@ -301,10 +599,26 @@ func _disconnect_editor_signals() -> void:
 		_script_editor.editor_script_changed.disconnect(_on_editor_script_changed)
 	if is_instance_valid(_tab_container) and _tab_container.tab_changed.is_connected(_on_editor_tab_changed):
 		_tab_container.tab_changed.disconnect(_on_editor_tab_changed)
-	if is_instance_valid(_swap_mode_button) and _swap_mode_button.pressed.is_connected(_on_swap_mode_button_pressed):
-		_swap_mode_button.pressed.disconnect(_on_swap_mode_button_pressed)
-	if is_instance_valid(_workspace_view) and _workspace_view.blocks_modified.is_connected(_on_workspace_blocks_modified):
-		_workspace_view.blocks_modified.disconnect(_on_workspace_blocks_modified)
+
+	var swap_button: Button = _mounted.swap_mode_button
+	if is_instance_valid(swap_button) and swap_button.pressed.is_connected(_on_swap_mode_button_pressed):
+		swap_button.pressed.disconnect(_on_swap_mode_button_pressed)
+
+	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
+	if is_instance_valid(workspace_view) and workspace_view.blocks_modified.is_connected(_on_workspace_blocks_modified):
+		workspace_view.blocks_modified.disconnect(_on_workspace_blocks_modified)
+
+	_disconnect_theme_and_settings_signals()
+
+
+func _disconnect_theme_and_settings_signals() -> void:
+	var live_base_control: Control = _signal_sources.base_control
+	if is_instance_valid(live_base_control) and live_base_control.theme_changed.is_connected(_on_editor_theme_or_settings_changed):
+		live_base_control.theme_changed.disconnect(_on_editor_theme_or_settings_changed)
+
+	var live_settings: EditorSettings = _signal_sources.editor_settings
+	if live_settings != null and live_settings.settings_changed.is_connected(_on_editor_theme_or_settings_changed):
+		live_settings.settings_changed.disconnect(_on_editor_theme_or_settings_changed)
 
 
 func _remove_and_free_control(target_control: Control) -> void:
@@ -326,6 +640,10 @@ func _on_editor_tab_changed(_tab_index: int) -> void:
 
 func _on_swap_mode_button_pressed() -> void:
 	toggle_editor_mode()
+
+
+func _on_editor_theme_or_settings_changed() -> void:
+	refresh_editor_theme_and_scale()
 
 
 func _on_workspace_blocks_modified() -> void:
@@ -355,7 +673,7 @@ func _discover_tab_container(script_editor: ScriptEditor) -> TabContainer:
 
 
 func _find_main_vertical_container(script_editor: ScriptEditor) -> VBoxContainer:
-	for child_node in script_editor.get_children():
+	for child_node: Node in script_editor.get_children():
 		if child_node is VBoxContainer:
 			return child_node as VBoxContainer
 	return null
@@ -363,15 +681,19 @@ func _find_main_vertical_container(script_editor: ScriptEditor) -> VBoxContainer
 
 func _find_main_split_container(script_editor: ScriptEditor) -> HSplitContainer:
 	var main_vertical_container: VBoxContainer = _find_main_vertical_container(script_editor)
-	var search_parent: Node = main_vertical_container if main_vertical_container != null else script_editor
-	for child_node in search_parent.get_children():
+	var search_parent: Node = (
+		main_vertical_container
+		if main_vertical_container != null
+		else script_editor
+	)
+	for child_node: Node in search_parent.get_children():
 		if child_node is HSplitContainer:
 			return child_node as HSplitContainer
 	return null
 
 
 func _find_direct_menu_toolbar(parent_node: Node) -> HBoxContainer:
-	for child_node in parent_node.get_children():
+	for child_node: Node in parent_node.get_children():
 		if child_node is HBoxContainer and _contains_menu_button(child_node):
 			return child_node as HBoxContainer
 	return null
@@ -398,14 +720,14 @@ func _find_descendant_tab_container(root_node: Node) -> TabContainer:
 
 
 func _contains_menu_button(container_node: Node) -> bool:
-	for child_node in container_node.get_children():
+	for child_node: Node in container_node.get_children():
 		if child_node is MenuButton:
 			return true
 	return false
 
 
 func _find_toolbar_insertion_index(toolbar_container: HBoxContainer) -> int:
-	for child_node in toolbar_container.get_children():
+	for child_node: Node in toolbar_container.get_children():
 		if _is_online_documentation_button(child_node):
 			return child_node.get_index()
 	return toolbar_container.get_child_count()

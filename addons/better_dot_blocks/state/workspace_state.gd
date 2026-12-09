@@ -5,25 +5,43 @@ extends RefCounted
 
 const DEFAULT_SELECTED_CATEGORY_ID: String = "output"
 const NO_SELECTED_CONTAINER_NODE_ID: int = -1
+const NO_SELECTED_NODE_ID: int = -1
+
+const FILTER_AUTO_BY_SCRIPT: String = "auto"
+const FILTER_CORE_ONLY: String = "core"
+const FILTER_ALL_CATEGORIES: String = "all"
+
+const MINIMUM_ZOOM_FRACTION: float = 0.50
+const MAXIMUM_ZOOM_FRACTION: float = 2.50
+const DEFAULT_ZOOM_FRACTION: float = 1.00
+const ZOOM_STEP_FRACTION: float = 0.10
 
 
 class WorkspaceModeState extends RefCounted:
 	var is_block_view: bool = false
 	var can_toggle_active_tab: bool = false
 	var has_unsynced_block_changes: bool = false
+	var is_dark_theme: bool = true
+	var is_transition_animating: bool = false
+	var zoom_fraction: float = DEFAULT_ZOOM_FRACTION
+	var editor_scale_fraction: float = 1.0
+	var base_code_font_size_pixels: int = 14
 
 
 class WorkspaceDocumentState extends RefCounted:
 	## Explicitly nullable because no script is open when the editor first launches.
 	var active_script: Script = null
 	var active_script_path: String = ""
+	var detected_extends_class: String = ""
 	var root_blocks: Array[BetterDotBlocksNode] = []
+	var selected_node_id: int = NO_SELECTED_NODE_ID
 	var selected_container_node_id: int = NO_SELECTED_CONTAINER_NODE_ID
 	var next_node_id: int = 1
 
 
 class WorkspacePaletteState extends RefCounted:
 	var selected_category_id: String = DEFAULT_SELECTED_CATEGORY_ID
+	var selected_node_filter: String = FILTER_AUTO_BY_SCRIPT
 	var categories: Array[BetterDotBlocksPaletteCategory] = []
 	var categories_by_id: Dictionary = {}
 	var templates_by_category_id: Dictionary = {}
@@ -40,8 +58,51 @@ func allocate_node_id() -> int:
 	return allocated_id
 
 
-func reset_document_blocks(parsed_blocks: Array[BetterDotBlocksNode], maximum_existing_id: int) -> void:
+func compute_effective_scale_fraction() -> float:
+	var safe_editor_scale: float = maxf(0.75, mode.editor_scale_fraction)
+	var clamped_zoom: float = clampf(
+		mode.zoom_fraction,
+		MINIMUM_ZOOM_FRACTION,
+		MAXIMUM_ZOOM_FRACTION
+	)
+	return safe_editor_scale * clamped_zoom
+
+
+func set_zoom_fraction(requested_zoom_fraction: float) -> bool:
+	var clamped_zoom: float = clampf(
+		snappedf(requested_zoom_fraction, 0.05),
+		MINIMUM_ZOOM_FRACTION,
+		MAXIMUM_ZOOM_FRACTION
+	)
+	if is_equal_approx(clamped_zoom, mode.zoom_fraction):
+		return false
+	mode.zoom_fraction = clamped_zoom
+	return true
+
+
+func step_zoom_by_steps(step_count: int) -> bool:
+	var target_zoom: float = mode.zoom_fraction + (float(step_count) * ZOOM_STEP_FRACTION)
+	return set_zoom_fraction(target_zoom)
+
+
+func reset_document_blocks(
+	parsed_blocks: Array[BetterDotBlocksNode],
+	maximum_existing_id: int
+) -> void:
 	document.root_blocks = parsed_blocks
+	document.selected_node_id = NO_SELECTED_NODE_ID
 	document.selected_container_node_id = NO_SELECTED_CONTAINER_NODE_ID
 	document.next_node_id = maximum_existing_id + 1
 	mode.has_unsynced_block_changes = false
+	document.detected_extends_class = _detect_extends_class(parsed_blocks)
+
+
+static func _detect_extends_class(blocks: Array[BetterDotBlocksNode]) -> String:
+	for block_node: BetterDotBlocksNode in blocks:
+		if block_node.identity.template_id != "extends_class":
+			continue
+		var block_sockets: Array[BetterDotBlocksSocketData] = block_node.content.sockets
+		if block_sockets.is_empty():
+			return ""
+		return block_sockets[0].current_text.strip_edges()
+	return ""

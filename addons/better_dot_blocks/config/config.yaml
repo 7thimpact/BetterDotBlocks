@@ -1,8 +1,8 @@
-# PLACEHOLDER EXAMPLE BetterDotBlocks Default Config
-# This config sets what blocks show up 
+# BetterDotBlocks Default Custom Preset Configuration
+# Place additional .yaml preset files anywhere inside addons/better_dot_blocks/config/
+# with "BDBC: True" at the top so BetterDotBlocks loads and merges them automatically.
 
 BDBC: True
-# If True it treats this YAML as a config file
 
 Categories:
   Motion Node2D:
@@ -10,9 +10,11 @@ Categories:
   Motion CharacterBody2D:
     CB2D move () steps: |
       velocity = ([INPUT,10]) * (Vector2.RIGHT.rotated(rotation))
-      move_and_slide()   
+      move_and_slide()
   Looks:
 
-# The name "N2D move () steps" will expand with the animation to the actual code.
-# [INPUT,X] will always turn into the area into an input for the block user. The X in [INPUT,X] is the autofill for when it is displayed in the block menu.
-# You should be able have multiple config files in the addon folder together so one can be a set of advanced blocks and another being a set of basic blocks
+# Notes:
+# - Entry keys display compact labels in the palette drawer ("N2D move [10] steps")
+#   and expand into full GDScript code blocks when placed on the workspace canvas.
+# - Use ([INPUT,default_value]) or [INPUT,default_value] to define editable block sockets.
+# - Empty categories (such as "Looks:" above) are ignored until blocks are added under them.

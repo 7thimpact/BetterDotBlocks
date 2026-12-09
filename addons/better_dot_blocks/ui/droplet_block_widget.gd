@@ -1,18 +1,28 @@
 @tool
 class_name BetterDotBlocksBlockWidget
 extends VBoxContainer
-## Procedural Droplet block widget supporting palette preview mode and interactive canvas mode.
+## Compact procedural Droplet block widget supporting palette previews, drag-and-drop, and socket drops.
 
 signal palette_template_clicked(template_id: String)
-signal socket_edited(node_id: int, socket_index: int, new_text: String)
+signal socket_edited(node_id: int, socket_index: int, updated_text: String)
+signal item_dropped_into_socket(drag_payload: Dictionary, target_node_id: int, socket_index: int)
+signal block_selected(node_id: int)
+signal duplicate_requested(node_id: int)
+signal delete_requested(node_id: int)
 signal container_target_toggled(node_id: int)
 signal move_requested(node_id: int, direction_offset: int)
-signal delete_requested(node_id: int)
 signal template_dropped_into_container(template_id: String, container_node_id: int)
 
 const DRAG_KIND_KEY: String = "drag_kind"
 const DRAG_KIND_PALETTE_TEMPLATE: String = "palette_template"
+const DRAG_KIND_CANVAS_BLOCK: String = "canvas_block"
 const DRAG_TEMPLATE_ID_KEY: String = "template_id"
+const DRAG_NODE_ID_KEY: String = "node_id"
+const DRAG_IS_VALUE_BLOCK_KEY: String = "is_value_block"
+const DRAG_HAS_INDENT_BODY_KEY: String = "has_indent_body"
+
+const COMMENT_TEMPLATE_ID: String = "comment_line"
+const COMMENT_CATEGORY_ID: String = "comment"
 
 const MINIMUM_POLYGON_VERTEX_COUNT: int = 3
 const INDENT_BODY_EXTRA_OFFSET_PIXELS: int = 4
@@ -20,21 +30,19 @@ const BLANK_LINE_SPACER_HEIGHT_PIXELS: float = 12.0
 const HALF_EXTENT_FRACTION: float = 0.5
 const DRAG_PREVIEW_OPACITY_FRACTION: float = 0.85
 
-const ACTION_BUTTON_HORIZONTAL_PADDING_PIXELS: int = 5
-const ACTION_BUTTON_VERTICAL_PADDING_PIXELS: int = 1
-const ACTION_BUTTON_CORNER_RADIUS_PIXELS: int = 3
-const ACTION_BUTTON_BACKGROUND_ALPHA_FRACTION: float = 0.14
-const ACTION_BUTTON_HOVER_ALPHA_FRACTION: float = 0.26
-const ACTION_BUTTON_HIGHLIGHT_LIGHTEN_FRACTION: float = 0.12
+const COMMENT_SOCKET_NORMAL_ALPHA_FRACTION: float = 0.22
+const COMMENT_SOCKET_DARK_ALPHA_FRACTION: float = 0.16
+const COMMENT_SOCKET_FOCUS_ALPHA_FRACTION: float = 0.44
+const SOCKET_DROP_BORDER_WIDTH_PIXELS: int = 2
 
-const MOVE_UP_DIRECTION_OFFSET: int = -1
-const MOVE_DOWN_DIRECTION_OFFSET: int = 1
+const POP_START_SCALE_FRACTION: float = 0.94
+const POP_START_ALPHA_FRACTION: float = 0.35
+const POP_DURATION_SECONDS: float = 0.14
 
-const TARGET_UNSELECTED_LABEL: String = "+ Inside"
-const TARGET_SELECTED_LABEL: String = "✓ Target"
-const MOVE_UP_LABEL: String = "↑"
-const MOVE_DOWN_LABEL: String = "↓"
-const DELETE_LABEL: String = "×"
+const CONTEXT_ACTION_DUPLICATE_ID: int = 0
+const CONTEXT_ACTION_DELETE_ID: int = 1
+const CONTEXT_LABEL_DUPLICATE: String = "Duplicate Block"
+const CONTEXT_LABEL_DELETE: String = "Delete Block"
 
 
 class LineNumberMarker extends RefCounted:
@@ -47,6 +55,67 @@ class LineNumberMarker extends RefCounted:
 	) -> void:
 		line_number = initial_line_number
 		vertical_center_global_pixels = initial_vertical_center_global_pixels
+
+
+class DropletSocketInput extends LineEdit:
+	signal payload_dropped_into_socket(drag_payload: Dictionary, socket_index: int)
+	signal socket_drop_hover_entered()
+
+	var _owner_node_id: int = 0
+	var _socket_index: int = 0
+	var _is_drop_highlighted: bool = false
+	var _normal_style: StyleBoxFlat = null
+	var _drop_highlight_style: StyleBoxFlat = null
+
+	func configure_socket_drop_target(
+		owner_node_id: int,
+		assigned_socket_index: int,
+		normal_style: StyleBoxFlat,
+		drop_highlight_style: StyleBoxFlat
+	) -> void:
+		_owner_node_id = owner_node_id
+		_socket_index = assigned_socket_index
+		_normal_style = normal_style
+		_drop_highlight_style = drop_highlight_style
+		mouse_exited.connect(_clear_drop_highlight)
+
+	func _notification(what_notification: int) -> void:
+		if what_notification == NOTIFICATION_DRAG_END:
+			_clear_drop_highlight()
+
+	func _can_drop_data(_at_position: Vector2, drag_data: Variant) -> bool:
+		var can_accept: bool = BetterDotBlocksBlockWidget.can_drop_payload_into_socket(
+			drag_data,
+			_owner_node_id
+		)
+		_set_drop_highlighted(can_accept)
+		if can_accept:
+			socket_drop_hover_entered.emit()
+		return can_accept
+
+	func _drop_data(at_position: Vector2, drag_data: Variant) -> void:
+		var can_accept: bool = BetterDotBlocksBlockWidget.can_drop_payload_into_socket(
+			drag_data,
+			_owner_node_id
+		)
+		_clear_drop_highlight()
+		if not can_accept or typeof(drag_data) != TYPE_DICTIONARY:
+			return
+		var payload: Dictionary = drag_data as Dictionary
+		payload_dropped_into_socket.emit(payload, _socket_index)
+
+	func _set_drop_highlighted(should_highlight: bool) -> void:
+		if _is_drop_highlighted == should_highlight:
+			return
+		_is_drop_highlighted = should_highlight
+		var active_style: StyleBoxFlat = (
+			_drop_highlight_style if should_highlight else _normal_style
+		)
+		if active_style != null:
+			add_theme_stylebox_override("normal", active_style)
+
+	func _clear_drop_highlight() -> void:
+		_set_drop_highlighted(false)
 
 
 class WidgetModelState extends RefCounted:
@@ -63,18 +132,29 @@ class WidgetModelState extends RefCounted:
 	var bound_node: BetterDotBlocksNode = null
 
 
+class WidgetVisualStyle extends RefCounted:
+	var is_dark_theme: bool = false
+	var scale_fraction: float = 1.0
+	var is_selected_node: bool = false
+	var is_drag_ghost: bool = false
+
+
 class WidgetLayoutControls extends RefCounted:
 	var header_margin: MarginContainer = null
 	var header_row: HBoxContainer = null
 	var body_margin: MarginContainer = null
 	var child_stack: VBoxContainer = null
 	var tongue_spacer: Control = null
+	var context_popup: PopupMenu = null
 	var child_widgets: Array[BetterDotBlocksBlockWidget] = []
 
 
 var _model: WidgetModelState = WidgetModelState.new()
+var _style: WidgetVisualStyle = WidgetVisualStyle.new()
 var _layout: WidgetLayoutControls = WidgetLayoutControls.new()
 var _monospace_font: SystemFont = create_monospace_font()
+## Nullable delegate bound when mounted inside BetterDotBlocksCanvasPanel for positional slot drops.
+var _canvas_drop_delegate: Control = null
 
 
 func _init() -> void:
@@ -83,48 +163,399 @@ func _init() -> void:
 	resized.connect(queue_redraw)
 
 
-func configure_for_palette_template(template: BetterDotBlocksTemplate) -> void:
+func configure_for_palette_template(
+	template: BetterDotBlocksTemplate,
+	is_dark_theme: bool = false,
+	scale_fraction: float = 1.0
+) -> void:
 	if template == null:
 		return
 	_clear_widget_children()
+	_style.is_dark_theme = is_dark_theme
+	_style.scale_fraction = maxf(0.5, scale_fraction)
+	_style.is_selected_node = false
+	_style.is_drag_ghost = false
 	_bind_palette_template_model(template)
+
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	tooltip_text = template.format.tooltip_summary
 
-	var template_format: BetterDotBlocksTemplate.TemplateFormat = template.format
-	var preview_sockets: Array[BetterDotBlocksSocketData] = _build_preview_sockets(template_format)
-	_build_header_section(template_format.label_segments, preview_sockets)
+	var preview_segments: Array[String] = template.resolve_palette_segments()
+	var preview_sockets: Array[BetterDotBlocksSocketData] = _build_preview_sockets(template.format)
+	_build_header_section(preview_segments, preview_sockets)
 	if _model.has_indent_body:
 		var empty_children: Array[BetterDotBlocksNode] = []
 		_build_compound_section(
 			empty_children,
-			BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
+			BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID,
+			BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
 		)
 	queue_redraw()
 
 
 func configure_for_canvas_node(
 	block_node: BetterDotBlocksNode,
-	selected_container_node_id: int
+	selected_container_node_id: int,
+	is_dark_theme: bool = false,
+	scale_fraction: float = 1.0,
+	selected_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
 ) -> void:
 	if block_node == null:
 		return
 	_clear_widget_children()
-	_bind_canvas_node_model(block_node, selected_container_node_id)
-	mouse_filter = (
-		Control.MOUSE_FILTER_PASS
-		if _model.has_indent_body
-		else Control.MOUSE_FILTER_IGNORE
-	)
-	mouse_default_cursor_shape = Control.CURSOR_ARROW
+	_style.is_dark_theme = is_dark_theme
+	_style.scale_fraction = maxf(0.5, scale_fraction)
+	_style.is_drag_ghost = false
+	_bind_canvas_node_model(block_node, selected_container_node_id, selected_node_id)
+
+	mouse_filter = Control.MOUSE_FILTER_PASS
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	tooltip_text = ""
 
 	var node_content: BetterDotBlocksNode.BlockNodeContent = block_node.content
 	var node_structure: BetterDotBlocksNode.BlockNodeStructure = block_node.structure
 	_build_header_section(node_content.label_segments, node_content.sockets)
-	_append_canvas_action_buttons()
 	if _model.has_indent_body:
-		_build_compound_section(node_structure.child_blocks, selected_container_node_id)
+		_build_compound_section(
+			node_structure.child_blocks,
+			selected_container_node_id,
+			selected_node_id
+		)
 	queue_redraw()
+
+
+func bind_canvas_drop_delegate(delegate_control: Control) -> void:
+	_canvas_drop_delegate = delegate_control
+	for child_widget: BetterDotBlocksBlockWidget in _layout.child_widgets:
+		child_widget.bind_canvas_drop_delegate(delegate_control)
+
+
+func update_selected_node_highlight(
+	selected_node_id: int,
+	selected_container_node_id: int
+) -> void:
+	_style.is_selected_node = (
+		not _model.is_palette_preview
+		and selected_node_id != BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
+		and _model.node_id == selected_node_id
+	)
+	_model.is_selected_container = (
+		_model.has_indent_body and _model.node_id == selected_container_node_id
+	)
+	queue_redraw()
+	for child_widget: BetterDotBlocksBlockWidget in _layout.child_widgets:
+		child_widget.update_selected_node_highlight(selected_node_id, selected_container_node_id)
+
+
+func play_insertion_pop_animation_for_ids(animated_ids_by_node_id: Dictionary) -> void:
+	if animated_ids_by_node_id.has(_model.node_id):
+		play_insertion_pop_animation()
+	for child_widget: BetterDotBlocksBlockWidget in _layout.child_widgets:
+		child_widget.play_insertion_pop_animation_for_ids(animated_ids_by_node_id)
+
+
+func play_insertion_pop_animation() -> void:
+	if not is_inside_tree():
+		return
+	scale = Vector2(POP_START_SCALE_FRACTION, POP_START_SCALE_FRACTION)
+	modulate = Color(1.0, 1.0, 1.0, POP_START_ALPHA_FRACTION)
+	var pop_tween: Tween = create_tween()
+	pop_tween.set_parallel(true)
+	pop_tween.set_trans(Tween.TRANS_BACK)
+	pop_tween.set_ease(Tween.EASE_OUT)
+	pop_tween.tween_property(self, "scale", Vector2.ONE, POP_DURATION_SECONDS)
+	pop_tween.tween_property(self, "modulate", Color.WHITE, POP_DURATION_SECONDS)
+
+
+func get_node_id() -> int:
+	return _model.node_id
+
+
+func get_bound_node() -> BetterDotBlocksNode:
+	return _model.bound_node
+
+
+func has_indent_body() -> bool:
+	return _model.has_indent_body
+
+
+func get_child_block_widgets() -> Array[BetterDotBlocksBlockWidget]:
+	return _layout.child_widgets
+
+
+func get_child_stack_control() -> VBoxContainer:
+	return _layout.child_stack
+
+
+func get_header_bottom_global_pixels() -> float:
+	if _layout.header_margin == null:
+		return global_position.y + (size.y * HALF_EXTENT_FRACTION)
+	var header_position: Vector2 = _layout.header_margin.global_position
+	var header_size: Vector2 = _layout.header_margin.size
+	return header_position.y + header_size.y
+
+
+func get_indent_slot_left_global_pixels() -> float:
+	var unscaled_indent_pixels: float = (
+		BetterDotBlocksPaletteTheme.INDENT_SPINE_WIDTH_PIXELS
+		+ float(INDENT_BODY_EXTRA_OFFSET_PIXELS)
+	)
+	var scaled_indent_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		unscaled_indent_pixels,
+		_style.scale_fraction
+	)
+	return global_position.x + scaled_indent_pixels
+
+
+func get_header_vertical_center_global() -> float:
+	if _layout.header_margin == null:
+		return global_position.y + (size.y * HALF_EXTENT_FRACTION)
+	var header_position: Vector2 = _layout.header_margin.global_position
+	var header_size: Vector2 = _layout.header_margin.size
+	return header_position.y + (header_size.y * HALF_EXTENT_FRACTION)
+
+
+func get_resolved_fill_color() -> Color:
+	if _style.is_drag_ghost:
+		return BetterDotBlocksPaletteTheme.resolve_drag_ghost_color(_style.is_dark_theme)
+	var effective_category_id: String = (
+		COMMENT_CATEGORY_ID if _is_comment_block() else _model.category_id
+	)
+	return BetterDotBlocksPaletteTheme.resolve_block_fill_color(
+		effective_category_id,
+		_style.is_dark_theme
+	)
+
+
+func collect_line_markers(markers: Array[LineNumberMarker]) -> void:
+	if _model.bound_node == null:
+		return
+	var node_structure: BetterDotBlocksNode.BlockNodeStructure = _model.bound_node.structure
+	if node_structure.is_blank_line:
+		return
+	var marker: LineNumberMarker = LineNumberMarker.new(
+		node_structure.line_number,
+		get_header_vertical_center_global()
+	)
+	markers.append(marker)
+	for child_widget: BetterDotBlocksBlockWidget in _layout.child_widgets:
+		child_widget.collect_line_markers(markers)
+
+
+func collect_transition_snapshots(
+	snapshots: Array[Dictionary],
+	visible_bounds_global: Rect2,
+	has_visible_bounds: bool,
+	maximum_snapshot_count: int
+) -> void:
+	if snapshots.size() >= maximum_snapshot_count or _model.bound_node == null:
+		return
+	var node_structure: BetterDotBlocksNode.BlockNodeStructure = _model.bound_node.structure
+	if node_structure.is_blank_line:
+		return
+
+	var snapshot_size: Vector2 = _resolve_snapshot_block_size()
+	var block_bounds_global: Rect2 = Rect2(global_position, snapshot_size)
+	if not has_visible_bounds or visible_bounds_global.intersects(block_bounds_global):
+		snapshots.append({
+			"line_number": node_structure.line_number,
+			"code_text": BetterDotBlocksGdscriptSerializer.format_block_code(_model.bound_node),
+			"global_position": global_position,
+			"fill_color": get_resolved_fill_color(),
+			"block_size": snapshot_size,
+		})
+
+	for child_widget: BetterDotBlocksBlockWidget in _layout.child_widgets:
+		if snapshots.size() >= maximum_snapshot_count:
+			return
+		child_widget.collect_transition_snapshots(
+			snapshots,
+			visible_bounds_global,
+			has_visible_bounds,
+			maximum_snapshot_count
+		)
+
+
+static func is_palette_template_drag_data(drag_data: Variant) -> bool:
+	if typeof(drag_data) != TYPE_DICTIONARY:
+		return false
+	var drag_payload: Dictionary = drag_data as Dictionary
+	if str(drag_payload.get(DRAG_KIND_KEY, "")) != DRAG_KIND_PALETTE_TEMPLATE:
+		return false
+	var dragged_template_id: String = str(drag_payload.get(DRAG_TEMPLATE_ID_KEY, ""))
+	return not dragged_template_id.is_empty()
+
+
+static func is_canvas_block_drag_data(drag_data: Variant) -> bool:
+	if typeof(drag_data) != TYPE_DICTIONARY:
+		return false
+	var drag_payload: Dictionary = drag_data as Dictionary
+	if str(drag_payload.get(DRAG_KIND_KEY, "")) != DRAG_KIND_CANVAS_BLOCK:
+		return false
+	var dragged_node_id: int = int(drag_payload.get(DRAG_NODE_ID_KEY, 0))
+	return dragged_node_id > 0
+
+
+static func is_any_block_drag_data(drag_data: Variant) -> bool:
+	return is_palette_template_drag_data(drag_data) or is_canvas_block_drag_data(drag_data)
+
+
+static func can_drop_payload_into_socket(drag_data: Variant, socket_owner_node_id: int) -> bool:
+	if not is_any_block_drag_data(drag_data):
+		return false
+	var drag_payload: Dictionary = drag_data as Dictionary
+	if bool(drag_payload.get(DRAG_HAS_INDENT_BODY_KEY, false)):
+		return false
+	if is_canvas_block_drag_data(drag_data):
+		var dragged_node_id: int = extract_dragged_node_id(drag_data)
+		return dragged_node_id > 0 and dragged_node_id != socket_owner_node_id
+	return true
+
+
+static func extract_dragged_template_id(drag_data: Variant) -> String:
+	if not is_palette_template_drag_data(drag_data):
+		return ""
+	var drag_payload: Dictionary = drag_data as Dictionary
+	return str(drag_payload.get(DRAG_TEMPLATE_ID_KEY, ""))
+
+
+static func extract_dragged_node_id(drag_data: Variant) -> int:
+	if not is_canvas_block_drag_data(drag_data):
+		return 0
+	var drag_payload: Dictionary = drag_data as Dictionary
+	return int(drag_payload.get(DRAG_NODE_ID_KEY, 0))
+
+
+func _notification(what_notification: int) -> void:
+	if what_notification == NOTIFICATION_DRAG_END and _style.is_drag_ghost:
+		_style.is_drag_ghost = false
+		queue_redraw()
+
+
+func _draw() -> void:
+	var polygon_points: PackedVector2Array = _compute_block_polygon()
+	if polygon_points.size() < MINIMUM_POLYGON_VERTEX_COUNT:
+		return
+	var fill_color: Color = get_resolved_fill_color()
+	var outline_color: Color = _resolve_outline_color(fill_color)
+	var outline_width_pixels: float = _resolve_outline_width_pixels()
+	var closed_outline: PackedVector2Array = BetterDotBlocksPolygonGeometry.build_closed_outline(
+		polygon_points
+	)
+	draw_colored_polygon(polygon_points, fill_color)
+	draw_polyline(closed_outline, outline_color, outline_width_pixels, true)
+
+
+func _gui_input(input_event: InputEvent) -> void:
+	if not (input_event is InputEventMouseButton):
+		return
+	var mouse_button_event: InputEventMouseButton = input_event as InputEventMouseButton
+	if _model.is_palette_preview:
+		_handle_palette_mouse_button(mouse_button_event)
+		return
+	_handle_canvas_mouse_button(mouse_button_event)
+
+
+func _handle_palette_mouse_button(mouse_button_event: InputEventMouseButton) -> void:
+	if mouse_button_event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if mouse_button_event.pressed:
+		_model.has_pending_press = true
+		return
+	if not _model.has_pending_press:
+		return
+	_model.has_pending_press = false
+	if Rect2(Vector2.ZERO, size).has_point(mouse_button_event.position):
+		palette_template_clicked.emit(_model.template_id)
+
+
+func _handle_canvas_mouse_button(mouse_button_event: InputEventMouseButton) -> void:
+	if not _is_point_on_own_block_surface(mouse_button_event.position):
+		return
+	if mouse_button_event.button_index == MOUSE_BUTTON_RIGHT and mouse_button_event.pressed:
+		accept_event()
+		block_selected.emit(_model.node_id)
+		_open_context_popup_menu()
+		return
+	if mouse_button_event.button_index == MOUSE_BUTTON_LEFT and mouse_button_event.pressed:
+		accept_event()
+		block_selected.emit(_model.node_id)
+
+
+func _get_drag_data(at_position: Vector2) -> Variant:
+	var is_value_shape: bool = (
+		_model.shape_kind == BetterDotBlocksTemplate.ShapeKind.VALUE_EXPRESSION
+	)
+	if _model.is_palette_preview:
+		if _model.template_id.is_empty():
+			return null
+		_model.has_pending_press = false
+		if is_inside_tree() and _model.preview_template != null:
+			set_drag_preview(_create_palette_drag_preview(_model.preview_template))
+		return {
+			DRAG_KIND_KEY: DRAG_KIND_PALETTE_TEMPLATE,
+			DRAG_TEMPLATE_ID_KEY: _model.template_id,
+			DRAG_IS_VALUE_BLOCK_KEY: is_value_shape,
+			DRAG_HAS_INDENT_BODY_KEY: _model.has_indent_body,
+		}
+
+	if _model.node_id <= 0 or not _is_point_on_own_block_surface(at_position):
+		return null
+	_style.is_drag_ghost = true
+	queue_redraw()
+	if is_inside_tree() and _model.bound_node != null:
+		set_drag_preview(_create_canvas_drag_preview(_model.bound_node))
+	return {
+		DRAG_KIND_KEY: DRAG_KIND_CANVAS_BLOCK,
+		DRAG_NODE_ID_KEY: _model.node_id,
+		DRAG_IS_VALUE_BLOCK_KEY: is_value_shape,
+		DRAG_HAS_INDENT_BODY_KEY: _model.has_indent_body,
+	}
+
+
+func _can_drop_data(at_position: Vector2, drag_data: Variant) -> bool:
+	if _model.is_palette_preview:
+		return false
+	if is_instance_valid(_canvas_drop_delegate) and _canvas_drop_delegate.has_method("evaluate_canvas_drop"):
+		var global_cursor_point: Vector2 = global_position + at_position
+		return bool(_canvas_drop_delegate.call("evaluate_canvas_drop", global_cursor_point, drag_data))
+	if not _model.has_indent_body:
+		return false
+	return is_palette_template_drag_data(drag_data)
+
+
+func _drop_data(at_position: Vector2, drag_data: Variant) -> void:
+	if _model.is_palette_preview:
+		return
+	if is_instance_valid(_canvas_drop_delegate) and _canvas_drop_delegate.has_method("perform_canvas_drop"):
+		var global_cursor_point: Vector2 = global_position + at_position
+		_canvas_drop_delegate.call("perform_canvas_drop", global_cursor_point, drag_data)
+		return
+	if _model.has_indent_body and is_palette_template_drag_data(drag_data):
+		template_dropped_into_container.emit(extract_dragged_template_id(drag_data), _model.node_id)
+
+
+func _is_point_on_own_block_surface(local_point: Vector2) -> bool:
+	if not Rect2(Vector2.ZERO, size).has_point(local_point):
+		return false
+	if not _model.has_indent_body:
+		return true
+	if _layout.header_margin == null or _layout.body_margin == null:
+		return true
+
+	var header_size: Vector2 = _layout.header_margin.size
+	if local_point.y <= header_size.y and local_point.x <= header_size.x:
+		return true
+	var spine_width_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.INDENT_SPINE_WIDTH_PIXELS,
+		_style.scale_fraction
+	)
+	if local_point.x <= spine_width_pixels:
+		return true
+	var body_margin_size: Vector2 = _layout.body_margin.size
+	var floor_vertical_pixels: float = header_size.y + body_margin_size.y
+	return local_point.y >= floor_vertical_pixels
 
 
 func _bind_palette_template_model(template: BetterDotBlocksTemplate) -> void:
@@ -144,7 +575,8 @@ func _bind_palette_template_model(template: BetterDotBlocksTemplate) -> void:
 
 func _bind_canvas_node_model(
 	block_node: BetterDotBlocksNode,
-	selected_container_node_id: int
+	selected_container_node_id: int,
+	selected_node_id: int
 ) -> void:
 	var node_identity: BetterDotBlocksNode.BlockNodeIdentity = block_node.identity
 	var node_content: BetterDotBlocksNode.BlockNodeContent = block_node.content
@@ -161,120 +593,41 @@ func _bind_canvas_node_model(
 	_model.is_selected_container = (
 		node_structure.has_indent_body and node_identity.node_id == selected_container_node_id
 	)
-
-
-func get_header_vertical_center_global() -> float:
-	if _layout.header_margin == null:
-		return global_position.y + (size.y * HALF_EXTENT_FRACTION)
-	var header_position: Vector2 = _layout.header_margin.global_position
-	var header_size: Vector2 = _layout.header_margin.size
-	return header_position.y + (header_size.y * HALF_EXTENT_FRACTION)
-
-
-func collect_line_markers(markers: Array[LineNumberMarker]) -> void:
-	if _model.bound_node == null:
-		return
-	var node_structure: BetterDotBlocksNode.BlockNodeStructure = _model.bound_node.structure
-	if node_structure.is_blank_line:
-		return
-	var marker: LineNumberMarker = LineNumberMarker.new(
-		node_structure.line_number,
-		get_header_vertical_center_global()
+	_style.is_selected_node = (
+		selected_node_id != BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
+		and node_identity.node_id == selected_node_id
 	)
-	markers.append(marker)
-	for child_widget: BetterDotBlocksBlockWidget in _layout.child_widgets:
-		child_widget.collect_line_markers(markers)
 
 
-static func is_palette_template_drag_data(drag_data: Variant) -> bool:
-	if typeof(drag_data) != TYPE_DICTIONARY:
-		return false
-	var drag_payload: Dictionary = drag_data as Dictionary
-	if str(drag_payload.get(DRAG_KIND_KEY, "")) != DRAG_KIND_PALETTE_TEMPLATE:
-		return false
-	var dragged_template_id: String = str(drag_payload.get(DRAG_TEMPLATE_ID_KEY, ""))
-	return not dragged_template_id.is_empty()
-
-
-static func extract_dragged_template_id(drag_data: Variant) -> String:
-	if not is_palette_template_drag_data(drag_data):
-		return ""
-	var drag_payload: Dictionary = drag_data as Dictionary
-	return str(drag_payload.get(DRAG_TEMPLATE_ID_KEY, ""))
-
-
-func _draw() -> void:
-	var polygon_points: PackedVector2Array = _compute_block_polygon()
-	if polygon_points.size() < MINIMUM_POLYGON_VERTEX_COUNT:
-		return
-	var fill_color: Color = BetterDotBlocksPaletteTheme.resolve_category_color(_model.category_id)
-	var outline_color: Color = _resolve_outline_color(fill_color)
-	var outline_width_pixels: float = _resolve_outline_width_pixels()
-	var closed_outline: PackedVector2Array = BetterDotBlocksPolygonGeometry.build_closed_outline(
-		polygon_points
-	)
-	draw_colored_polygon(polygon_points, fill_color)
-	draw_polyline(closed_outline, outline_color, outline_width_pixels, true)
-
-
-func _gui_input(input_event: InputEvent) -> void:
-	if not _model.is_palette_preview:
-		return
-	if not (input_event is InputEventMouseButton):
-		return
-	var mouse_button_event: InputEventMouseButton = input_event as InputEventMouseButton
-	if mouse_button_event.button_index != MOUSE_BUTTON_LEFT:
-		return
-	if mouse_button_event.pressed:
-		_model.has_pending_press = true
-		return
-	if not _model.has_pending_press:
-		return
-	_model.has_pending_press = false
-	if Rect2(Vector2.ZERO, size).has_point(mouse_button_event.position):
-		palette_template_clicked.emit(_model.template_id)
-
-
-func _get_drag_data(_at_position: Vector2) -> Variant:
-	if not _model.is_palette_preview:
-		return null
-	if _model.template_id.is_empty():
-		return null
-	_model.has_pending_press = false
-	if is_inside_tree() and _model.preview_template != null:
-		set_drag_preview(_create_drag_preview(_model.preview_template))
-	return {
-		DRAG_KIND_KEY: DRAG_KIND_PALETTE_TEMPLATE,
-		DRAG_TEMPLATE_ID_KEY: _model.template_id,
-	}
-
-
-func _can_drop_data(_at_position: Vector2, drag_data: Variant) -> bool:
-	if _model.is_palette_preview:
-		return false
-	if not _model.has_indent_body:
-		return false
-	return is_palette_template_drag_data(drag_data)
-
-
-func _drop_data(at_position: Vector2, drag_data: Variant) -> void:
-	if not _can_drop_data(at_position, drag_data):
-		return
-	var dropped_template_id: String = extract_dragged_template_id(drag_data)
-	template_dropped_into_container.emit(dropped_template_id, _model.node_id)
+func _is_comment_block() -> bool:
+	if _model.shape_kind == BetterDotBlocksTemplate.ShapeKind.COMMENT_LINE:
+		return true
+	return _model.template_id == COMMENT_TEMPLATE_ID
 
 
 func _compute_block_polygon() -> PackedVector2Array:
 	if _model.shape_kind == BetterDotBlocksTemplate.ShapeKind.VALUE_EXPRESSION:
-		return BetterDotBlocksPolygonGeometry.build_value_polygon(size.x, size.y)
+		return BetterDotBlocksPolygonGeometry.build_value_polygon(
+			size.x,
+			size.y,
+			_style.scale_fraction
+		)
 	if _model.has_indent_body:
 		return _compute_compound_polygon()
-	return BetterDotBlocksPolygonGeometry.build_statement_polygon(size.x, size.y)
+	return BetterDotBlocksPolygonGeometry.build_statement_polygon(
+		size.x,
+		size.y,
+		_style.scale_fraction
+	)
 
 
 func _compute_compound_polygon() -> PackedVector2Array:
 	if _layout.header_margin == null or _layout.body_margin == null or _layout.tongue_spacer == null:
-		return BetterDotBlocksPolygonGeometry.build_statement_polygon(size.x, size.y)
+		return BetterDotBlocksPolygonGeometry.build_statement_polygon(
+			size.x,
+			size.y,
+			_style.scale_fraction
+		)
 	var header_size: Vector2 = _layout.header_margin.size
 	var body_size: Vector2 = _layout.body_margin.size
 	var tongue_size: Vector2 = _layout.tongue_spacer.size
@@ -282,20 +635,32 @@ func _compute_compound_polygon() -> PackedVector2Array:
 		header_size.x,
 		header_size.y,
 		body_size.y,
-		tongue_size.x
+		tongue_size.x,
+		_style.scale_fraction
 	)
 
 
 func _resolve_outline_color(fill_color: Color) -> Color:
-	if _model.has_indent_body and _model.is_selected_container:
+	if not _style.is_drag_ghost and (_style.is_selected_node or _model.is_selected_container):
 		return BetterDotBlocksPaletteTheme.ACTIVE_CONTAINER_HIGHLIGHT_COLOR
 	return BetterDotBlocksPaletteTheme.resolve_border_color(fill_color)
 
 
 func _resolve_outline_width_pixels() -> float:
-	if _model.has_indent_body and _model.is_selected_container:
-		return BetterDotBlocksPaletteTheme.SELECTED_OUTLINE_WIDTH_PIXELS
-	return BetterDotBlocksPaletteTheme.BLOCK_OUTLINE_WIDTH_PIXELS
+	var zoom_stroke_scale: float = maxf(1.0, _style.scale_fraction)
+	if not _style.is_drag_ghost and (_style.is_selected_node or _model.is_selected_container):
+		return BetterDotBlocksPaletteTheme.SELECTED_OUTLINE_WIDTH_PIXELS * zoom_stroke_scale
+	return BetterDotBlocksPaletteTheme.BLOCK_OUTLINE_WIDTH_PIXELS * zoom_stroke_scale
+
+
+func _resolve_snapshot_block_size() -> Vector2:
+	if _model.has_indent_body and _layout.header_margin != null:
+		var header_size: Vector2 = _layout.header_margin.size
+		if header_size.x > 1.0 and header_size.y > 1.0:
+			return header_size
+	if size.x > 1.0 and size.y > 1.0:
+		return size
+	return get_combined_minimum_size()
 
 
 func _build_header_section(
@@ -314,10 +679,11 @@ func _build_header_section(
 	header_row.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	header_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	header_row.add_theme_constant_override(
-		"separation",
-		BetterDotBlocksPaletteTheme.BLOCK_ELEMENT_GAP_PIXELS
+	var scaled_gap_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+		BetterDotBlocksPaletteTheme.BLOCK_ELEMENT_GAP_PIXELS,
+		_style.scale_fraction
 	)
+	header_row.add_theme_constant_override("separation", scaled_gap_pixels)
 	header_margin.add_child(header_row)
 	_layout.header_row = header_row
 
@@ -325,8 +691,14 @@ func _build_header_section(
 
 
 func _apply_header_padding(header_margin: MarginContainer) -> void:
-	var horizontal_padding_pixels: int = BetterDotBlocksPaletteTheme.BLOCK_HORIZONTAL_PADDING_PIXELS
-	var vertical_padding_pixels: int = BetterDotBlocksPaletteTheme.BLOCK_VERTICAL_PADDING_PIXELS
+	var horizontal_padding_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+		BetterDotBlocksPaletteTheme.BLOCK_HORIZONTAL_PADDING_PIXELS,
+		_style.scale_fraction
+	)
+	var vertical_padding_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+		BetterDotBlocksPaletteTheme.BLOCK_VERTICAL_PADDING_PIXELS,
+		_style.scale_fraction
+	)
 	header_margin.add_theme_constant_override("margin_left", horizontal_padding_pixels)
 	header_margin.add_theme_constant_override("margin_right", horizontal_padding_pixels)
 	header_margin.add_theme_constant_override("margin_top", vertical_padding_pixels)
@@ -373,10 +745,11 @@ func _create_code_label(segment_text: String) -> Label:
 	segment_label.text = segment_text
 	segment_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	segment_label.add_theme_font_override("font", _monospace_font)
-	segment_label.add_theme_font_size_override(
-		"font_size",
-		BetterDotBlocksPaletteTheme.CODE_FONT_SIZE_PIXELS
+	var scaled_font_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+		BetterDotBlocksPaletteTheme.CODE_FONT_SIZE_PIXELS,
+		_style.scale_fraction
 	)
+	segment_label.add_theme_font_size_override("font_size", scaled_font_pixels)
 	segment_label.add_theme_color_override(
 		"font_color",
 		BetterDotBlocksPaletteTheme.BLOCK_TEXT_COLOR
@@ -388,18 +761,30 @@ func _create_socket_line_edit(
 	socket_data: BetterDotBlocksSocketData,
 	socket_index: int
 ) -> LineEdit:
-	var socket_input: LineEdit = LineEdit.new()
+	var socket_input: DropletSocketInput = DropletSocketInput.new()
 	socket_input.text = socket_data.current_text
 	socket_input.placeholder_text = socket_data.placeholder_text
 	socket_input.expand_to_text_length = true
-	socket_input.custom_minimum_size = Vector2(
-		float(BetterDotBlocksPaletteTheme.SOCKET_MINIMUM_WIDTH_PIXELS),
-		0.0
+	var minimum_width_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+		BetterDotBlocksPaletteTheme.SOCKET_MINIMUM_WIDTH_PIXELS,
+		_style.scale_fraction
 	)
-	_apply_socket_typography_and_styles(socket_input)
+	socket_input.custom_minimum_size = Vector2(float(minimum_width_pixels), 0.0)
+	var styles_pair: Array[StyleBoxFlat] = _apply_socket_typography_and_styles(socket_input)
 	if _model.is_palette_preview:
 		_configure_preview_socket_interaction(socket_input)
 		return socket_input
+
+	socket_input.mouse_filter = Control.MOUSE_FILTER_STOP
+	socket_input.configure_socket_drop_target(
+		_model.node_id,
+		socket_index,
+		styles_pair[0],
+		styles_pair[1]
+	)
+	socket_input.payload_dropped_into_socket.connect(_handle_socket_payload_dropped)
+	socket_input.socket_drop_hover_entered.connect(_handle_socket_drop_hover_entered)
+	socket_input.focus_entered.connect(func() -> void: block_selected.emit(_model.node_id))
 	var captured_index: int = socket_index
 	socket_input.text_changed.connect(
 		func(updated_text: String) -> void:
@@ -408,45 +793,119 @@ func _create_socket_line_edit(
 	return socket_input
 
 
-func _apply_socket_typography_and_styles(socket_input: LineEdit) -> void:
+func _apply_socket_typography_and_styles(socket_input: LineEdit) -> Array[StyleBoxFlat]:
 	socket_input.add_theme_font_override("font", _monospace_font)
-	socket_input.add_theme_font_size_override(
-		"font_size",
-		BetterDotBlocksPaletteTheme.CODE_FONT_SIZE_PIXELS
+	var scaled_font_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+		BetterDotBlocksPaletteTheme.CODE_FONT_SIZE_PIXELS,
+		_style.scale_fraction
 	)
-	socket_input.add_theme_color_override("font_color", BetterDotBlocksPaletteTheme.SOCKET_TEXT_COLOR)
-	socket_input.add_theme_color_override(
-		"font_uneditable_color",
-		BetterDotBlocksPaletteTheme.SOCKET_TEXT_COLOR
-	)
-	socket_input.add_theme_color_override(
-		"font_placeholder_color",
-		BetterDotBlocksPaletteTheme.SOCKET_PLACEHOLDER_COLOR
-	)
-	socket_input.add_theme_color_override("caret_color", BetterDotBlocksPaletteTheme.SOCKET_TEXT_COLOR)
+	socket_input.add_theme_font_size_override("font_size", scaled_font_pixels)
 
-	var normal_style: StyleBoxFlat = _build_socket_stylebox(
-		BetterDotBlocksPaletteTheme.SOCKET_BORDER_COLOR
+	var is_comment_socket: bool = _is_comment_block()
+	var text_color: Color = (
+		BetterDotBlocksPaletteTheme.BLOCK_TEXT_COLOR
+		if is_comment_socket
+		else BetterDotBlocksPaletteTheme.resolve_socket_text_color(_style.is_dark_theme)
 	)
-	var focus_style: StyleBoxFlat = _build_socket_stylebox(
-		BetterDotBlocksPaletteTheme.ACTIVE_CONTAINER_HIGHLIGHT_COLOR
+	var placeholder_color: Color = (
+		BetterDotBlocksPaletteTheme.SOCKET_PLACEHOLDER_COLOR
+		if is_comment_socket
+		else BetterDotBlocksPaletteTheme.resolve_socket_placeholder_color(_style.is_dark_theme)
+	)
+	socket_input.add_theme_color_override("font_color", text_color)
+	socket_input.add_theme_color_override("font_uneditable_color", text_color)
+	socket_input.add_theme_color_override("font_placeholder_color", placeholder_color)
+	socket_input.add_theme_color_override("caret_color", text_color)
+
+	var normal_style: StyleBoxFlat = (
+		_build_comment_socket_stylebox(false)
+		if is_comment_socket
+		else _build_standard_socket_stylebox(
+			BetterDotBlocksPaletteTheme.resolve_socket_border_color(_style.is_dark_theme),
+			BetterDotBlocksPaletteTheme.SOCKET_BORDER_WIDTH_PIXELS
+		)
+	)
+	var focus_style: StyleBoxFlat = (
+		_build_comment_socket_stylebox(true)
+		if is_comment_socket
+		else _build_standard_socket_stylebox(
+			BetterDotBlocksPaletteTheme.ACTIVE_CONTAINER_HIGHLIGHT_COLOR,
+			BetterDotBlocksPaletteTheme.SOCKET_BORDER_WIDTH_PIXELS
+		)
+	)
+	var drop_highlight_style: StyleBoxFlat = _build_standard_socket_stylebox(
+		BetterDotBlocksPaletteTheme.DROP_SOCKET_HIGHLIGHT_COLOR,
+		SOCKET_DROP_BORDER_WIDTH_PIXELS
 	)
 	socket_input.add_theme_stylebox_override("normal", normal_style)
 	socket_input.add_theme_stylebox_override("read_only", normal_style)
 	socket_input.add_theme_stylebox_override("focus", focus_style)
+	return [normal_style, drop_highlight_style]
 
 
-func _build_socket_stylebox(border_color: Color) -> StyleBoxFlat:
+func _build_standard_socket_stylebox(
+	border_color: Color,
+	base_border_width_pixels: int
+) -> StyleBoxFlat:
 	var socket_style: StyleBoxFlat = StyleBoxFlat.new()
-	socket_style.bg_color = BetterDotBlocksPaletteTheme.SOCKET_BACKGROUND_COLOR
+	socket_style.bg_color = BetterDotBlocksPaletteTheme.resolve_socket_background_color(
+		_style.is_dark_theme
+	)
 	socket_style.border_color = border_color
-	socket_style.set_border_width_all(BetterDotBlocksPaletteTheme.SOCKET_BORDER_WIDTH_PIXELS)
-	socket_style.set_corner_radius_all(BetterDotBlocksPaletteTheme.SOCKET_CORNER_RADIUS_PIXELS)
-	socket_style.content_margin_left = BetterDotBlocksPaletteTheme.SOCKET_HORIZONTAL_PADDING_PIXELS
-	socket_style.content_margin_right = BetterDotBlocksPaletteTheme.SOCKET_HORIZONTAL_PADDING_PIXELS
-	socket_style.content_margin_top = BetterDotBlocksPaletteTheme.SOCKET_VERTICAL_PADDING_PIXELS
-	socket_style.content_margin_bottom = BetterDotBlocksPaletteTheme.SOCKET_VERTICAL_PADDING_PIXELS
+	var scaled_border_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+		base_border_width_pixels,
+		_style.scale_fraction
+	)
+	var scaled_radius_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+		BetterDotBlocksPaletteTheme.SOCKET_CORNER_RADIUS_PIXELS,
+		_style.scale_fraction
+	)
+	socket_style.set_border_width_all(scaled_border_pixels)
+	socket_style.set_corner_radius_all(scaled_radius_pixels)
+	_apply_socket_stylebox_margins(socket_style)
 	return socket_style
+
+
+func _build_comment_socket_stylebox(is_focused: bool) -> StyleBoxFlat:
+	var comment_style: StyleBoxFlat = StyleBoxFlat.new()
+	var base_alpha_fraction: float = (
+		COMMENT_SOCKET_DARK_ALPHA_FRACTION
+		if _style.is_dark_theme
+		else COMMENT_SOCKET_NORMAL_ALPHA_FRACTION
+	)
+	var active_alpha_fraction: float = (
+		COMMENT_SOCKET_FOCUS_ALPHA_FRACTION if is_focused else base_alpha_fraction
+	)
+	comment_style.bg_color = Color(1.0, 1.0, 1.0, active_alpha_fraction)
+	var scaled_radius_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+		BetterDotBlocksPaletteTheme.SOCKET_CORNER_RADIUS_PIXELS,
+		_style.scale_fraction
+	)
+	comment_style.set_corner_radius_all(scaled_radius_pixels)
+	if is_focused:
+		var scaled_border_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+			BetterDotBlocksPaletteTheme.SOCKET_BORDER_WIDTH_PIXELS,
+			_style.scale_fraction
+		)
+		comment_style.border_color = BetterDotBlocksPaletteTheme.ACTIVE_CONTAINER_HIGHLIGHT_COLOR
+		comment_style.set_border_width_all(scaled_border_pixels)
+	_apply_socket_stylebox_margins(comment_style)
+	return comment_style
+
+
+func _apply_socket_stylebox_margins(socket_style: StyleBoxFlat) -> void:
+	var horizontal_padding_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+		BetterDotBlocksPaletteTheme.SOCKET_HORIZONTAL_PADDING_PIXELS,
+		_style.scale_fraction
+	)
+	var vertical_padding_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+		BetterDotBlocksPaletteTheme.SOCKET_VERTICAL_PADDING_PIXELS,
+		_style.scale_fraction
+	)
+	socket_style.content_margin_left = horizontal_padding_pixels
+	socket_style.content_margin_right = horizontal_padding_pixels
+	socket_style.content_margin_top = vertical_padding_pixels
+	socket_style.content_margin_bottom = vertical_padding_pixels
 
 
 func _configure_preview_socket_interaction(socket_input: LineEdit) -> void:
@@ -457,94 +916,10 @@ func _configure_preview_socket_interaction(socket_input: LineEdit) -> void:
 	socket_input.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
-func _append_canvas_action_buttons() -> void:
-	if _layout.header_row == null:
-		return
-	var header_row: HBoxContainer = _layout.header_row
-	if _model.has_indent_body:
-		var target_label: String = (
-			TARGET_SELECTED_LABEL
-			if _model.is_selected_container
-			else TARGET_UNSELECTED_LABEL
-		)
-		var target_button: Button = _create_action_button(target_label, _model.is_selected_container)
-		target_button.pressed.connect(func() -> void: container_target_toggled.emit(_model.node_id))
-		header_row.add_child(target_button)
-
-	var move_up_button: Button = _create_action_button(MOVE_UP_LABEL, false)
-	move_up_button.pressed.connect(
-		func() -> void: move_requested.emit(_model.node_id, MOVE_UP_DIRECTION_OFFSET)
-	)
-	header_row.add_child(move_up_button)
-
-	var move_down_button: Button = _create_action_button(MOVE_DOWN_LABEL, false)
-	move_down_button.pressed.connect(
-		func() -> void: move_requested.emit(_model.node_id, MOVE_DOWN_DIRECTION_OFFSET)
-	)
-	header_row.add_child(move_down_button)
-
-	var delete_button: Button = _create_action_button(DELETE_LABEL, false)
-	delete_button.pressed.connect(func() -> void: delete_requested.emit(_model.node_id))
-	header_row.add_child(delete_button)
-
-
-func _create_action_button(button_label: String, is_highlighted: bool) -> Button:
-	var action_button: Button = Button.new()
-	action_button.text = button_label
-	action_button.focus_mode = Control.FOCUS_NONE
-	action_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	action_button.add_theme_font_size_override(
-		"font_size",
-		BetterDotBlocksPaletteTheme.ACTION_BUTTON_FONT_SIZE_PIXELS
-	)
-	_apply_action_button_styles(action_button, is_highlighted)
-	return action_button
-
-
-func _apply_action_button_styles(action_button: Button, is_highlighted: bool) -> void:
-	var normal_style: StyleBoxFlat = _build_action_button_stylebox(is_highlighted, false)
-	var hover_style: StyleBoxFlat = _build_action_button_stylebox(is_highlighted, true)
-	action_button.add_theme_stylebox_override("normal", normal_style)
-	action_button.add_theme_stylebox_override("hover", hover_style)
-	action_button.add_theme_stylebox_override("pressed", hover_style)
-
-	var text_color: Color = (
-		BetterDotBlocksPaletteTheme.PALETTE_SELECTED_TEXT_COLOR
-		if is_highlighted
-		else BetterDotBlocksPaletteTheme.BLOCK_TEXT_COLOR
-	)
-	action_button.add_theme_color_override("font_color", text_color)
-	action_button.add_theme_color_override("font_hover_color", text_color)
-	action_button.add_theme_color_override("font_pressed_color", text_color)
-
-
-func _build_action_button_stylebox(is_highlighted: bool, is_hovered: bool) -> StyleBoxFlat:
-	var button_style: StyleBoxFlat = StyleBoxFlat.new()
-	button_style.set_corner_radius_all(ACTION_BUTTON_CORNER_RADIUS_PIXELS)
-	button_style.content_margin_left = ACTION_BUTTON_HORIZONTAL_PADDING_PIXELS
-	button_style.content_margin_right = ACTION_BUTTON_HORIZONTAL_PADDING_PIXELS
-	button_style.content_margin_top = ACTION_BUTTON_VERTICAL_PADDING_PIXELS
-	button_style.content_margin_bottom = ACTION_BUTTON_VERTICAL_PADDING_PIXELS
-	if is_highlighted:
-		var highlight_base: Color = BetterDotBlocksPaletteTheme.ACTIVE_CONTAINER_HIGHLIGHT_COLOR
-		button_style.bg_color = (
-			highlight_base.lightened(ACTION_BUTTON_HIGHLIGHT_LIGHTEN_FRACTION)
-			if is_hovered
-			else highlight_base
-		)
-		return button_style
-	var alpha_fraction: float = (
-		ACTION_BUTTON_HOVER_ALPHA_FRACTION
-		if is_hovered
-		else ACTION_BUTTON_BACKGROUND_ALPHA_FRACTION
-	)
-	button_style.bg_color = Color(0.0, 0.0, 0.0, alpha_fraction)
-	return button_style
-
-
 func _build_compound_section(
 	child_blocks: Array[BetterDotBlocksNode],
-	selected_container_node_id: int
+	selected_container_node_id: int,
+	selected_node_id: int
 ) -> void:
 	var body_margin: MarginContainer = _create_compound_body_margin()
 	add_child(body_margin)
@@ -554,7 +929,12 @@ func _build_compound_section(
 	body_margin.add_child(child_stack)
 	_layout.child_stack = child_stack
 
-	_populate_compound_children(child_stack, child_blocks, selected_container_node_id)
+	_populate_compound_children(
+		child_stack,
+		child_blocks,
+		selected_container_node_id,
+		selected_node_id
+	)
 	_append_tongue_spacer()
 
 
@@ -562,18 +942,20 @@ func _create_compound_body_margin() -> MarginContainer:
 	var body_margin: MarginContainer = MarginContainer.new()
 	body_margin.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	body_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var indent_left_pixels: int = (
-		int(BetterDotBlocksPaletteTheme.INDENT_SPINE_WIDTH_PIXELS) + INDENT_BODY_EXTRA_OFFSET_PIXELS
+	var base_indent_pixels: float = (
+		BetterDotBlocksPaletteTheme.INDENT_SPINE_WIDTH_PIXELS
+		+ float(INDENT_BODY_EXTRA_OFFSET_PIXELS)
+	)
+	var indent_left_pixels: int = int(
+		roundf(BetterDotBlocksPaletteTheme.scale_pixels(base_indent_pixels, _style.scale_fraction))
+	)
+	var vertical_spacing_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+		BetterDotBlocksPaletteTheme.BLOCK_STACK_SPACING_PIXELS,
+		_style.scale_fraction
 	)
 	body_margin.add_theme_constant_override("margin_left", indent_left_pixels)
-	body_margin.add_theme_constant_override(
-		"margin_top",
-		BetterDotBlocksPaletteTheme.BLOCK_STACK_SPACING_PIXELS
-	)
-	body_margin.add_theme_constant_override(
-		"margin_bottom",
-		BetterDotBlocksPaletteTheme.BLOCK_STACK_SPACING_PIXELS
-	)
+	body_margin.add_theme_constant_override("margin_top", vertical_spacing_pixels)
+	body_margin.add_theme_constant_override("margin_bottom", vertical_spacing_pixels)
 	body_margin.resized.connect(queue_redraw)
 	return body_margin
 
@@ -582,21 +964,24 @@ func _create_compound_child_stack() -> VBoxContainer:
 	var child_stack: VBoxContainer = VBoxContainer.new()
 	child_stack.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	child_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	child_stack.custom_minimum_size = Vector2(
-		0.0,
-		BetterDotBlocksPaletteTheme.INDENT_MINIMUM_BODY_HEIGHT_PIXELS
+	var minimum_body_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.INDENT_MINIMUM_BODY_HEIGHT_PIXELS,
+		_style.scale_fraction
 	)
-	child_stack.add_theme_constant_override(
-		"separation",
-		BetterDotBlocksPaletteTheme.BLOCK_STACK_SPACING_PIXELS
+	var stack_spacing_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+		BetterDotBlocksPaletteTheme.BLOCK_STACK_SPACING_PIXELS,
+		_style.scale_fraction
 	)
+	child_stack.custom_minimum_size = Vector2(0.0, minimum_body_pixels)
+	child_stack.add_theme_constant_override("separation", stack_spacing_pixels)
 	return child_stack
 
 
 func _populate_compound_children(
 	child_stack: VBoxContainer,
 	child_blocks: Array[BetterDotBlocksNode],
-	selected_container_node_id: int
+	selected_container_node_id: int,
+	selected_node_id: int
 ) -> void:
 	for child_node: BetterDotBlocksNode in child_blocks:
 		if child_node.structure.is_blank_line:
@@ -604,7 +989,8 @@ func _populate_compound_children(
 			continue
 		var child_widget: BetterDotBlocksBlockWidget = _create_nested_child_widget(
 			child_node,
-			selected_container_node_id
+			selected_container_node_id,
+			selected_node_id
 		)
 		_layout.child_widgets.append(child_widget)
 		child_stack.add_child(child_widget)
@@ -612,18 +998,26 @@ func _populate_compound_children(
 
 func _create_nested_child_widget(
 	child_node: BetterDotBlocksNode,
-	selected_container_node_id: int
+	selected_container_node_id: int,
+	selected_node_id: int
 ) -> BetterDotBlocksBlockWidget:
 	var child_widget: BetterDotBlocksBlockWidget = BetterDotBlocksBlockWidget.new()
-	child_widget.configure_for_canvas_node(child_node, selected_container_node_id)
+	child_widget.configure_for_canvas_node(
+		child_node,
+		selected_container_node_id,
+		_style.is_dark_theme,
+		_style.scale_fraction,
+		selected_node_id
+	)
 	child_widget.socket_edited.connect(_forward_child_socket_edited)
+	child_widget.item_dropped_into_socket.connect(_forward_child_socket_item_dropped)
+	child_widget.block_selected.connect(_forward_child_block_selected)
+	child_widget.duplicate_requested.connect(_forward_child_duplicate_requested)
+	child_widget.delete_requested.connect(_forward_child_delete_requested)
 	child_widget.container_target_toggled.connect(
 		func(target_id: int) -> void: container_target_toggled.emit(target_id)
 	)
 	child_widget.move_requested.connect(_forward_child_move_requested)
-	child_widget.delete_requested.connect(
-		func(target_id: int) -> void: delete_requested.emit(target_id)
-	)
 	child_widget.template_dropped_into_container.connect(_forward_child_template_dropped)
 	child_widget.resized.connect(queue_redraw)
 	return child_widget
@@ -633,10 +1027,15 @@ func _append_tongue_spacer() -> void:
 	var tongue_spacer: Control = Control.new()
 	tongue_spacer.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	tongue_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tongue_spacer.custom_minimum_size = Vector2(
+	var minimum_tongue_width_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
 		BetterDotBlocksPaletteTheme.INDENT_MINIMUM_TONGUE_WIDTH_PIXELS,
-		BetterDotBlocksPaletteTheme.INDENT_TONGUE_HEIGHT_PIXELS
+		_style.scale_fraction
 	)
+	var tongue_height_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.INDENT_TONGUE_HEIGHT_PIXELS,
+		_style.scale_fraction
+	)
+	tongue_spacer.custom_minimum_size = Vector2(minimum_tongue_width_pixels, tongue_height_pixels)
 	add_child(tongue_spacer)
 	_layout.tongue_spacer = tongue_spacer
 
@@ -644,7 +1043,11 @@ func _append_tongue_spacer() -> void:
 func _create_blank_line_spacer() -> Control:
 	var blank_spacer: Control = Control.new()
 	blank_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	blank_spacer.custom_minimum_size = Vector2(0.0, BLANK_LINE_SPACER_HEIGHT_PIXELS)
+	var spacer_height_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BLANK_LINE_SPACER_HEIGHT_PIXELS,
+		_style.scale_fraction
+	)
+	blank_spacer.custom_minimum_size = Vector2(0.0, spacer_height_pixels)
 	return blank_spacer
 
 
@@ -665,11 +1068,53 @@ func _build_preview_sockets(
 	return preview_sockets
 
 
-func _create_drag_preview(template: BetterDotBlocksTemplate) -> Control:
+func _create_palette_drag_preview(template: BetterDotBlocksTemplate) -> Control:
 	var preview_widget: BetterDotBlocksBlockWidget = BetterDotBlocksBlockWidget.new()
-	preview_widget.configure_for_palette_template(template)
+	preview_widget.configure_for_palette_template(
+		template,
+		_style.is_dark_theme,
+		_style.scale_fraction
+	)
 	preview_widget.modulate = Color(1.0, 1.0, 1.0, DRAG_PREVIEW_OPACITY_FRACTION)
 	return preview_widget
+
+
+func _create_canvas_drag_preview(block_node: BetterDotBlocksNode) -> Control:
+	var preview_widget: BetterDotBlocksBlockWidget = BetterDotBlocksBlockWidget.new()
+	preview_widget.configure_for_canvas_node(
+		block_node,
+		BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID,
+		_style.is_dark_theme,
+		_style.scale_fraction,
+		BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
+	)
+	preview_widget.modulate = Color(1.0, 1.0, 1.0, DRAG_PREVIEW_OPACITY_FRACTION)
+	return preview_widget
+
+
+func _open_context_popup_menu() -> void:
+	if not is_inside_tree():
+		return
+	if _layout.context_popup == null:
+		var popup: PopupMenu = PopupMenu.new()
+		popup.add_item(CONTEXT_LABEL_DUPLICATE, CONTEXT_ACTION_DUPLICATE_ID)
+		popup.add_item(CONTEXT_LABEL_DELETE, CONTEXT_ACTION_DELETE_ID)
+		popup.id_pressed.connect(_handle_context_action_selected)
+		add_child(popup)
+		_layout.context_popup = popup
+
+	var context_popup: PopupMenu = _layout.context_popup
+	var cursor_screen_point: Vector2i = DisplayServer.mouse_get_position()
+	context_popup.position = cursor_screen_point
+	context_popup.popup()
+
+
+func _handle_context_action_selected(action_id: int) -> void:
+	if action_id == CONTEXT_ACTION_DUPLICATE_ID:
+		duplicate_requested.emit(_model.node_id)
+		return
+	if action_id == CONTEXT_ACTION_DELETE_ID:
+		delete_requested.emit(_model.node_id)
 
 
 func _handle_socket_text_changed(socket_index: int, updated_text: String) -> void:
@@ -677,8 +1122,37 @@ func _handle_socket_text_changed(socket_index: int, updated_text: String) -> voi
 	socket_edited.emit(_model.node_id, socket_index, updated_text)
 
 
+func _handle_socket_payload_dropped(drag_payload: Dictionary, socket_index: int) -> void:
+	item_dropped_into_socket.emit(drag_payload, _model.node_id, socket_index)
+
+
+func _handle_socket_drop_hover_entered() -> void:
+	if is_instance_valid(_canvas_drop_delegate) and _canvas_drop_delegate.has_method("clear_drop_highlight"):
+		_canvas_drop_delegate.call("clear_drop_highlight")
+
+
 func _forward_child_socket_edited(node_id: int, socket_index: int, updated_text: String) -> void:
 	socket_edited.emit(node_id, socket_index, updated_text)
+
+
+func _forward_child_socket_item_dropped(
+	drag_payload: Dictionary,
+	target_node_id: int,
+	socket_index: int
+) -> void:
+	item_dropped_into_socket.emit(drag_payload, target_node_id, socket_index)
+
+
+func _forward_child_block_selected(node_id: int) -> void:
+	block_selected.emit(node_id)
+
+
+func _forward_child_duplicate_requested(node_id: int) -> void:
+	duplicate_requested.emit(node_id)
+
+
+func _forward_child_delete_requested(node_id: int) -> void:
+	delete_requested.emit(node_id)
 
 
 func _forward_child_move_requested(node_id: int, direction_offset: int) -> void:
@@ -695,6 +1169,7 @@ func _clear_widget_children() -> void:
 	_layout.body_margin = null
 	_layout.child_stack = null
 	_layout.tongue_spacer = null
+	_layout.context_popup = null
 	_layout.child_widgets.clear()
 	for existing_child: Node in get_children():
 		remove_child(existing_child)

@@ -1,0 +1,123 @@
+BDBC: True
+# Control PenguinMod category (24 blocks, exact Control.txt order) converted to GDScript 4.x, same format as motion_blocks.yaml.
+# One entry per block per node-type category (4 x 24 = 96); the snippets are identical for all node types.
+# LOOP/IF OPENERS: control blocks are template openers - the loader nests the child blocks' snippets underneath (for if/else it
+#   places the second child group under an `else:` line). Standalone, an opener has no body yet by design.
+# PACING: Scratch loops yield each frame; GDScript for/while run synchronously - add `await get_tree().process_frame` inside the
+#   body for Scratch-like pacing (and to avoid freezing the frame on while/forever).
+# NO VAR: snippets never declare variables; loop bodies use `_` as the iterator name; for-each substitutes an identifier (variable convention).
+# UNAVAILABLE (null with closest alternative): PenguinMod's Case/switch/error system, 'as ()', stop-other-sprite, try/catch.
+# JAVASCRIPT: not available - the closest is evaluating GDScript source with the Expression class.
+
+Categories:
+  Control Node2D:
+    N2D all at once: pass  # GDScript runs statements synchronously - nested children already execute without per-frame yields, which is what 'all at once' asks for
+    N2D as (): null  # runs blocks as another sprite; closest alternative: call a method on the target node (get_node("../X").call(...))
+    N2D Case (): null  # PenguinMod's case system; closest alternative: a GDScript match statement or if/elif chain
+    N2D continue loop: continue  # GDScript keyword - skips to the next loop iteration
+    N2D delete clones of (): null  # closest alternative: track clones in a group per original (e.g. 'clones_of_<name>') and call get_tree().call_group(group, "queue_free")
+    N2D error: push_error("error")  # closest: report to Godot's error console (no exceptions in GDScript)
+    N2D exit case: break  # exits the enclosing loop
+    N2D for each () in (): "for ([INPUT,i]) in ([INPUT,my_list]):"  # loop opener: children nest underneath; the first slot substitutes to an identifier (variable convention)
+    N2D forever: "while true:"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to yield per frame like Scratch
+    N2D if () then () else (): "if ([INPUT,true]):"  # opener: children nest underneath; the label's 2nd/3rd () are the child mouths, not inputs - the loader places the second child group under an `else:` line
+    N2D if () true then (): "if ([INPUT,true]):"  # PenguinMod's variant of if-then (label's 2nd () is the child mouth); same nesting as if () then () else ()
+    N2D javascript () (Stack Block): Expression.new().execute("([INPUT,1 + 1])", self, false)  # JS not available; closest: evaluate GDScript source with Expression (sandboxed, can call methods on self)
+    N2D repeat (): "for _ in range(([INPUT,10])):"  # loop opener: children nest underneath; runs synchronously - await process_frame in the body for Scratch pacing
+    N2D run blue flag: get_tree().reload_current_scene()  # assumption: the blue flag restarts the project (VM: backToGreenFlag); closest: reload the scene
+    N2D Run next case when (): null  # PenguinMod's case system; closest alternative: an if/elif chain between the case bodies
+    N2D stop (): ([INPUT,all])  # whole-statement dropdown: all -> get_tree().paused = true (closest; set paused = false to resume), this script -> return, this sprite / other scripts in sprite -> no one-liner (needs script handles)
+    N2D stop () (sprites): null  # stopping another sprite's scripts needs script handles; closest alternative: a per-sprite group whose members check a stop flag
+    N2D switch (): null  # PenguinMod's switch; closest alternative: a GDScript match statement
+    N2D switch () default: null  # closest alternative: the match statement's `_:` branch
+    N2D throw error (): push_error("([INPUT,error])")  # GDScript has no exceptions; closest: log to Godot's error console
+    N2D try to do if a block errors: null  # GDScript lacks try/catch; closest alternative: defensive checks (is_instance_valid, bounds checks) around the guarded calls
+    N2D wait () seconds: await get_tree().create_timer(([INPUT,1])).timeout  # awaits a SceneTreeTimer; safe inside any async flow
+    N2D wait () seconds or until (): |  # checks the condition once per second; Scratch breaks out mid-wait the moment the condition turns true (poll per frame for that)
+      while not (([INPUT,false])):
+          await get_tree().create_timer(([INPUT,1])).timeout
+    N2D while (): "while (([INPUT,true])):"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to avoid freezing the frame
+
+  Control CharacterBody2D:
+    CB2D all at once: pass  # GDScript runs statements synchronously - nested children already execute without per-frame yields, which is what 'all at once' asks for
+    CB2D as (): null  # runs blocks as another sprite; closest alternative: call a method on the target node (get_node("../X").call(...))
+    CB2D Case (): null  # PenguinMod's case system; closest alternative: a GDScript match statement or if/elif chain
+    CB2D continue loop: continue  # GDScript keyword - skips to the next loop iteration
+    CB2D delete clones of (): null  # closest alternative: track clones in a group per original (e.g. 'clones_of_<name>') and call get_tree().call_group(group, "queue_free")
+    CB2D error: push_error("error")  # closest: report to Godot's error console (no exceptions in GDScript)
+    CB2D exit case: break  # exits the enclosing loop
+    CB2D for each () in (): "for ([INPUT,i]) in ([INPUT,my_list]):"  # loop opener: children nest underneath; the first slot substitutes to an identifier (variable convention)
+    CB2D forever: "while true:"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to yield per frame like Scratch
+    CB2D if () then () else (): "if ([INPUT,true]):"  # opener: children nest underneath; the label's 2nd/3rd () are the child mouths, not inputs - the loader places the second child group under an `else:` line
+    CB2D if () true then (): "if ([INPUT,true]):"  # PenguinMod's variant of if-then (label's 2nd () is the child mouth); same nesting as if () then () else ()
+    CB2D javascript () (Stack Block): Expression.new().execute("([INPUT,1 + 1])", self, false)  # JS not available; closest: evaluate GDScript source with Expression (sandboxed, can call methods on self)
+    CB2D repeat (): "for _ in range(([INPUT,10])):"  # loop opener: children nest underneath; runs synchronously - await process_frame in the body for Scratch pacing
+    CB2D run blue flag: get_tree().reload_current_scene()  # assumption: the blue flag restarts the project (VM: backToGreenFlag); closest: reload the scene
+    CB2D Run next case when (): null  # PenguinMod's case system; closest alternative: an if/elif chain between the case bodies
+    CB2D stop (): ([INPUT,all])  # whole-statement dropdown: all -> get_tree().paused = true (closest; set paused = false to resume), this script -> return, this sprite / other scripts in sprite -> no one-liner (needs script handles)
+    CB2D stop () (sprites): null  # stopping another sprite's scripts needs script handles; closest alternative: a per-sprite group whose members check a stop flag
+    CB2D switch (): null  # PenguinMod's switch; closest alternative: a GDScript match statement
+    CB2D switch () default: null  # closest alternative: the match statement's `_:` branch
+    CB2D throw error (): push_error("([INPUT,error])")  # GDScript has no exceptions; closest: log to Godot's error console
+    CB2D try to do if a block errors: null  # GDScript lacks try/catch; closest alternative: defensive checks (is_instance_valid, bounds checks) around the guarded calls
+    CB2D wait () seconds: await get_tree().create_timer(([INPUT,1])).timeout  # awaits a SceneTreeTimer; safe inside any async flow
+    CB2D wait () seconds or until (): |  # checks the condition once per second; Scratch breaks out mid-wait the moment the condition turns true (poll per frame for that)
+      while not (([INPUT,false])):
+          await get_tree().create_timer(([INPUT,1])).timeout
+    CB2D while (): "while (([INPUT,true])):"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to avoid freezing the frame
+
+  Control Node3D:
+    N3D all at once: pass  # GDScript runs statements synchronously - nested children already execute without per-frame yields, which is what 'all at once' asks for
+    N3D as (): null  # runs blocks as another sprite; closest alternative: call a method on the target node (get_node("../X").call(...))
+    N3D Case (): null  # PenguinMod's case system; closest alternative: a GDScript match statement or if/elif chain
+    N3D continue loop: continue  # GDScript keyword - skips to the next loop iteration
+    N3D delete clones of (): null  # closest alternative: track clones in a group per original (e.g. 'clones_of_<name>') and call get_tree().call_group(group, "queue_free")
+    N3D error: push_error("error")  # closest: report to Godot's error console (no exceptions in GDScript)
+    N3D exit case: break  # exits the enclosing loop
+    N3D for each () in (): "for ([INPUT,i]) in ([INPUT,my_list]):"  # loop opener: children nest underneath; the first slot substitutes to an identifier (variable convention)
+    N3D forever: "while true:"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to yield per frame like Scratch
+    N3D if () then () else (): "if ([INPUT,true]):"  # opener: children nest underneath; the label's 2nd/3rd () are the child mouths, not inputs - the loader places the second child group under an `else:` line
+    N3D if () true then (): "if ([INPUT,true]):"  # PenguinMod's variant of if-then (label's 2nd () is the child mouth); same nesting as if () then () else ()
+    N3D javascript () (Stack Block): Expression.new().execute("([INPUT,1 + 1])", self, false)  # JS not available; closest: evaluate GDScript source with Expression (sandboxed, can call methods on self)
+    N3D repeat (): "for _ in range(([INPUT,10])):"  # loop opener: children nest underneath; runs synchronously - await process_frame in the body for Scratch pacing
+    N3D run blue flag: get_tree().reload_current_scene()  # assumption: the blue flag restarts the project (VM: backToGreenFlag); closest: reload the scene
+    N3D Run next case when (): null  # PenguinMod's case system; closest alternative: an if/elif chain between the case bodies
+    N3D stop (): ([INPUT,all])  # whole-statement dropdown: all -> get_tree().paused = true (closest; set paused = false to resume), this script -> return, this sprite / other scripts in sprite -> no one-liner (needs script handles)
+    N3D stop () (sprites): null  # stopping another sprite's scripts needs script handles; closest alternative: a per-sprite group whose members check a stop flag
+    N3D switch (): null  # PenguinMod's switch; closest alternative: a GDScript match statement
+    N3D switch () default: null  # closest alternative: the match statement's `_:` branch
+    N3D throw error (): push_error("([INPUT,error])")  # GDScript has no exceptions; closest: log to Godot's error console
+    N3D try to do if a block errors: null  # GDScript lacks try/catch; closest alternative: defensive checks (is_instance_valid, bounds checks) around the guarded calls
+    N3D wait () seconds: await get_tree().create_timer(([INPUT,1])).timeout  # awaits a SceneTreeTimer; safe inside any async flow
+    N3D wait () seconds or until (): |  # checks the condition once per second; Scratch breaks out mid-wait the moment the condition turns true (poll per frame for that)
+      while not (([INPUT,false])):
+          await get_tree().create_timer(([INPUT,1])).timeout
+    N3D while (): "while (([INPUT,true])):"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to avoid freezing the frame
+
+  Control CharacterBody3D:
+    CB3D all at once: pass  # GDScript runs statements synchronously - nested children already execute without per-frame yields, which is what 'all at once' asks for
+    CB3D as (): null  # runs blocks as another sprite; closest alternative: call a method on the target node (get_node("../X").call(...))
+    CB3D Case (): null  # PenguinMod's case system; closest alternative: a GDScript match statement or if/elif chain
+    CB3D continue loop: continue  # GDScript keyword - skips to the next loop iteration
+    CB3D delete clones of (): null  # closest alternative: track clones in a group per original (e.g. 'clones_of_<name>') and call get_tree().call_group(group, "queue_free")
+    CB3D error: push_error("error")  # closest: report to Godot's error console (no exceptions in GDScript)
+    CB3D exit case: break  # exits the enclosing loop
+    CB3D for each () in (): "for ([INPUT,i]) in ([INPUT,my_list]):"  # loop opener: children nest underneath; the first slot substitutes to an identifier (variable convention)
+    CB3D forever: "while true:"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to yield per frame like Scratch
+    CB3D if () then () else (): "if ([INPUT,true]):"  # opener: children nest underneath; the label's 2nd/3rd () are the child mouths, not inputs - the loader places the second child group under an `else:` line
+    CB3D if () true then (): "if ([INPUT,true]):"  # PenguinMod's variant of if-then (label's 2nd () is the child mouth); same nesting as if () then () else ()
+    CB3D javascript () (Stack Block): Expression.new().execute("([INPUT,1 + 1])", self, false)  # JS not available; closest: evaluate GDScript source with Expression (sandboxed, can call methods on self)
+    CB3D repeat (): "for _ in range(([INPUT,10])):"  # loop opener: children nest underneath; runs synchronously - await process_frame in the body for Scratch pacing
+    CB3D run blue flag: get_tree().reload_current_scene()  # assumption: the blue flag restarts the project (VM: backToGreenFlag); closest: reload the scene
+    CB3D Run next case when (): null  # PenguinMod's case system; closest alternative: an if/elif chain between the case bodies
+    CB3D stop (): ([INPUT,all])  # whole-statement dropdown: all -> get_tree().paused = true (closest; set paused = false to resume), this script -> return, this sprite / other scripts in sprite -> no one-liner (needs script handles)
+    CB3D stop () (sprites): null  # stopping another sprite's scripts needs script handles; closest alternative: a per-sprite group whose members check a stop flag
+    CB3D switch (): null  # PenguinMod's switch; closest alternative: a GDScript match statement
+    CB3D switch () default: null  # closest alternative: the match statement's `_:` branch
+    CB3D throw error (): push_error("([INPUT,error])")  # GDScript has no exceptions; closest: log to Godot's error console
+    CB3D try to do if a block errors: null  # GDScript lacks try/catch; closest alternative: defensive checks (is_instance_valid, bounds checks) around the guarded calls
+    CB3D wait () seconds: await get_tree().create_timer(([INPUT,1])).timeout  # awaits a SceneTreeTimer; safe inside any async flow
+    CB3D wait () seconds or until (): |  # checks the condition once per second; Scratch breaks out mid-wait the moment the condition turns true (poll per frame for that)
+      while not (([INPUT,false])):
+          await get_tree().create_timer(([INPUT,1])).timeout
+    CB3D while (): "while (([INPUT,true])):"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to avoid freezing the frame
