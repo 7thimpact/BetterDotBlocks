@@ -58,6 +58,18 @@ func _verify_palette_catalog() -> void:
 	var output_templates: Array[BetterDotBlocksTemplate] = catalog.list_templates_for_category("output")
 	_assert_true(output_templates.size() >= 3, "Output category contains print/warning/error blocks")
 
+	var body_lists_category: BetterDotBlocksPaletteCategory = BetterDotBlocksPaletteCategory.new(
+		"lists_characterbody2d",
+		"Lists CharacterBody2D",
+		Color.WHITE,
+		"CharacterBody2D"
+	)
+	_assert_true(
+		body_lists_category.resolve_short_title() == "Lists"
+		and body_lists_category.resolve_abbreviated_title() == "Lists CB2D",
+		"Preset category titles drop or abbreviate the node-type suffix so they fit the palette grid"
+	)
+
 
 func _verify_parser_and_serializer_round_trip() -> void:
 	var catalog: BetterDotBlocksPaletteCatalog = BetterDotBlocksPaletteCatalog.new()

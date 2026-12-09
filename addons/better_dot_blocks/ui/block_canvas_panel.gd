@@ -44,9 +44,18 @@ class LineNumberGutter extends Control:
 	var _code_font: SystemFont = BetterDotBlocksBlockWidget.create_monospace_font()
 
 	var _is_dark_theme: bool = false
+	var _scale_fraction: float = 1.0
 
 	func set_dark_theme(is_dark_theme: bool) -> void:
 		_is_dark_theme = is_dark_theme
+		queue_redraw()
+
+	func set_scale_fraction(scale_fraction: float) -> void:
+		_scale_fraction = scale_fraction
+		custom_minimum_size.x = BetterDotBlocksPaletteTheme.scale_pixels(
+			float(BetterDotBlocksPaletteTheme.GUTTER_MINIMUM_WIDTH_PIXELS),
+			scale_fraction
+		)
 		queue_redraw()
 
 	func _init() -> void:
@@ -91,7 +100,10 @@ class LineNumberGutter extends Control:
 		line_text: String,
 		vertical_center_pixels: float
 	) -> void:
-		var font_size_pixels: int = BetterDotBlocksPaletteTheme.CODE_FONT_SIZE_PIXELS
+		var font_size_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+			BetterDotBlocksPaletteTheme.CODE_FONT_SIZE_PIXELS,
+			_scale_fraction
+		)
 		var ascent_pixels: float = _code_font.get_ascent(font_size_pixels)
 		var descent_pixels: float = _code_font.get_descent(font_size_pixels)
 		var baseline_vertical_pixels: float = (
@@ -206,6 +218,7 @@ func apply_visual_theme(is_dark_theme: bool, scale_fraction: float) -> void:
 	if _layout.gutter != null:
 		var gutter: LineNumberGutter = _layout.gutter
 		gutter.set_dark_theme(is_dark_theme)
+		gutter.set_scale_fraction(_scale_fraction)
 	render_document_blocks(_last_root_blocks, _last_selected_container_node_id)
 
 
