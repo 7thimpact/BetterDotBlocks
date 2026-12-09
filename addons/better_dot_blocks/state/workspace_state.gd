@@ -15,6 +15,9 @@ const MINIMUM_ZOOM_FRACTION: float = 0.50
 const MAXIMUM_ZOOM_FRACTION: float = 2.50
 const DEFAULT_ZOOM_FRACTION: float = 1.00
 const ZOOM_STEP_FRACTION: float = 0.10
+const ZOOM_SNAP_FRACTION: float = 0.05
+## Keeps block text legible when the editor uses a very small code font or display scale.
+const MINIMUM_INTERFACE_SCALE_FRACTION: float = 0.75
 
 
 class WorkspaceModeState extends RefCounted:
@@ -59,18 +62,22 @@ func allocate_node_id() -> int:
 
 
 func compute_effective_scale_fraction() -> float:
-	var safe_editor_scale: float = maxf(0.75, mode.editor_scale_fraction)
 	var clamped_zoom: float = clampf(
 		mode.zoom_fraction,
 		MINIMUM_ZOOM_FRACTION,
 		MAXIMUM_ZOOM_FRACTION
 	)
-	return safe_editor_scale * clamped_zoom
+	return compute_interface_scale_fraction() * clamped_zoom
+
+
+## Excludes the canvas zoom so zooming the canvas does not squeeze it by growing the palette.
+func compute_interface_scale_fraction() -> float:
+	return maxf(MINIMUM_INTERFACE_SCALE_FRACTION, mode.editor_scale_fraction)
 
 
 func set_zoom_fraction(requested_zoom_fraction: float) -> bool:
 	var clamped_zoom: float = clampf(
-		snappedf(requested_zoom_fraction, 0.05),
+		snappedf(requested_zoom_fraction, ZOOM_SNAP_FRACTION),
 		MINIMUM_ZOOM_FRACTION,
 		MAXIMUM_ZOOM_FRACTION
 	)

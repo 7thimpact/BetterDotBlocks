@@ -13,8 +13,22 @@ func _init() -> void:
 	_verify_tree_editor_mutations()
 	_verify_polygon_geometry()
 	_verify_workspace_ui_components()
-	await _verify_mode_transitions()
+	_verify_zoom_input_interpreter()
+	_verify_preset_blocks_compile()
+	_verify_preset_runtime_helpers()
+	_verify_multi_file_preset_loading()
+	_run_frame_dependent_checks.call_deferred()
 
+
+func _run_frame_dependent_checks() -> void:
+	await _verify_canvas_zoom_event_routing()
+	await preload("res://tests/sizing_theme_checks.gd").new().run(self, _assert_true, _assert_equals)
+	await preload("res://tests/drag_drop_checks.gd").new().run_checks(self, _assert_true, _assert_equals)
+	await _verify_mode_transitions()
+	_print_summary_and_quit()
+
+
+func _print_summary_and_quit() -> void:
 	print(
 		"=== Summary: ",
 		_passed_assertion_count,
@@ -47,6 +61,18 @@ func _verify_palette_catalog() -> void:
 
 	var output_templates: Array[BetterDotBlocksTemplate] = catalog.list_templates_for_category("output")
 	_assert_true(output_templates.size() >= 3, "Output category contains print/warning/error blocks")
+
+	var body_lists_category: BetterDotBlocksPaletteCategory = BetterDotBlocksPaletteCategory.new(
+		"lists_characterbody2d",
+		"Lists CharacterBody2D",
+		Color.WHITE,
+		"CharacterBody2D"
+	)
+	_assert_true(
+		body_lists_category.resolve_short_title() == "Lists"
+		and body_lists_category.resolve_abbreviated_title() == "Lists CB2D",
+		"Preset category titles drop or abbreviate the node-type suffix so they fit the palette grid"
+	)
 
 
 func _verify_parser_and_serializer_round_trip() -> void:
@@ -171,6 +197,242 @@ func _verify_workspace_ui_components() -> void:
 	workspace_view.refresh_document_view()
 	_assert_true(workspace_view.get_child_count() >= 2, "Workspace split view builds palette and canvas panels")
 	workspace_view.free()
+
+
+func _verify_zoom_input_interpreter() -> void:
+	var interpreter: BetterDotBlocksZoomInputInterpreter = BetterDotBlocksZoomInputInterpreter.new()
+	var control_wheel_up: InputEventMouseButton = _create_wheel_event(MOUSE_BUTTON_WHEEL_UP)
+	control_wheel_up.ctrl_pressed = true
+	_assert_equals(
+		interpreter.interpret_input_event(control_wheel_up).step_count,
+		1,
+		"Ctrl + wheel up zooms in one step"
+	)
+	var command_wheel_down: InputEventMouseButton = _create_wheel_event(MOUSE_BUTTON_WHEEL_DOWN)
+	command_wheel_down.meta_pressed = true
+	_assert_equals(
+		interpreter.interpret_input_event(command_wheel_down).step_count,
+		-1,
+		"Cmd (meta) + wheel down zooms out one step for macOS"
+	)
+	_assert_true(
+		not interpreter.interpret_input_event(_create_wheel_event(MOUSE_BUTTON_WHEEL_UP)).is_zoom_request(),
+		"Plain wheel without modifier still scrolls instead of zooming"
+	)
+
+	var pinch_event: InputEventMagnifyGesture = InputEventMagnifyGesture.new()
+	pinch_event.factor = 1.25
+	_assert_equals(
+		interpreter.interpret_input_event(pinch_event).step_count,
+		2,
+		"Trackpad pinch-out zooms in by accumulated steps"
+	)
+
+	var control_pan: InputEventPanGesture = InputEventPanGesture.new()
+	control_pan.ctrl_pressed = true
+	control_pan.delta = Vector2(0.0, 1.0)
+	var first_pan_request: BetterDotBlocksZoomInputInterpreter.ZoomRequest = (
+		interpreter.interpret_input_event(control_pan)
+	)
+	var second_pan_request: BetterDotBlocksZoomInputInterpreter.ZoomRequest = (
+		interpreter.interpret_input_event(control_pan)
+	)
+	_assert_true(
+		first_pan_request.is_zoom_request() and first_pan_request.step_count == 0
+		and second_pan_request.step_count == -1,
+		"Ctrl + trackpad scroll accumulates fractional deltas into whole zoom steps"
+	)
+
+	var reset_key: InputEventKey = InputEventKey.new()
+	reset_key.pressed = true
+	reset_key.ctrl_pressed = true
+	reset_key.keycode = KEY_0
+	_assert_equals(
+		interpreter.interpret_input_event(reset_key).kind,
+		BetterDotBlocksZoomInputInterpreter.RequestKind.RESET,
+		"Ctrl + 0 requests a zoom reset"
+	)
+
+
+func _verify_canvas_zoom_event_routing() -> void:
+	var catalog: BetterDotBlocksPaletteCatalog = BetterDotBlocksPaletteCatalog.new()
+	var workspace: BetterDotBlocksWorkspaceState = BetterDotBlocksWorkspaceState.new()
+	catalog.populate_workspace_palette(workspace)
+	var adapter: BetterDotBlocksGdscriptAdapter = BetterDotBlocksGdscriptAdapter.new()
+	var long_source_lines: PackedStringArray = ["extends Node2D", "", "func _ready() -> void:"]
+	for line_index in range(80):
+		long_source_lines.append("\tprint(\"line " + str(line_index) + "\")")
+	var initial_blocks: Array[BetterDotBlocksNode] = adapter.parse_source_into_blocks(
+		"\n".join(long_source_lines),
+		catalog
+	)
+	workspace.reset_document_blocks(initial_blocks, adapter.get_last_highest_node_id())
+
+	root.size = Vector2i(1280, 720)
+	var workspace_view: BetterDotBlocksWorkspaceView = BetterDotBlocksWorkspaceView.new()
+	workspace_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(workspace_view)
+	workspace_view.initialize_workspace(workspace, catalog)
+	await process_frame
+	await process_frame
+
+	var canvas_panel: BetterDotBlocksCanvasPanel = workspace_view.get_canvas_panel()
+	var scroll_area: ScrollContainer = _find_first_scroll_container(canvas_panel)
+	# Start mid-document so the scroll area could consume the wheel in either direction.
+	scroll_area.scroll_vertical = 200
+	var canvas_center_pixels: Vector2 = canvas_panel.get_global_rect().get_center()
+
+	var control_wheel_down: InputEventMouseButton = _create_wheel_event(MOUSE_BUTTON_WHEEL_DOWN)
+	control_wheel_down.ctrl_pressed = true
+	control_wheel_down.position = canvas_center_pixels
+	control_wheel_down.global_position = canvas_center_pixels
+	root.push_input(control_wheel_down)
+	_assert_true(
+		is_equal_approx(workspace.mode.zoom_fraction, 0.9) and scroll_area.scroll_vertical == 200,
+		"Ctrl + wheel over a scrolled canvas zooms instead of scrolling (issue #12)"
+	)
+
+	var meta_wheel_up: InputEventMouseButton = _create_wheel_event(MOUSE_BUTTON_WHEEL_UP)
+	meta_wheel_up.meta_pressed = true
+	meta_wheel_up.position = canvas_center_pixels
+	meta_wheel_up.global_position = canvas_center_pixels
+	root.push_input(meta_wheel_up)
+	root.push_input(meta_wheel_up)
+	_assert_true(
+		is_equal_approx(workspace.mode.zoom_fraction, 1.1) and scroll_area.scroll_vertical == 200,
+		"Cmd + wheel over the canvas zooms on macOS (issue #12)"
+	)
+
+	var plain_wheel_down: InputEventMouseButton = _create_wheel_event(MOUSE_BUTTON_WHEEL_DOWN)
+	plain_wheel_down.position = canvas_center_pixels
+	plain_wheel_down.global_position = canvas_center_pixels
+	root.push_input(plain_wheel_down)
+	_assert_true(
+		is_equal_approx(workspace.mode.zoom_fraction, 1.1) and scroll_area.scroll_vertical > 200,
+		"Plain wheel over the canvas still scrolls without zooming"
+	)
+	workspace_view.free()
+
+
+func _find_first_scroll_container(search_root: Node) -> ScrollContainer:
+	for child_node: Node in search_root.get_children():
+		if child_node is ScrollContainer:
+			return child_node as ScrollContainer
+		var nested_match: ScrollContainer = _find_first_scroll_container(child_node)
+		if nested_match != null:
+			return nested_match
+	return null
+
+
+func _verify_preset_blocks_compile() -> void:
+	var catalog: BetterDotBlocksPaletteCatalog = BetterDotBlocksPaletteCatalog.new()
+	var checked_template_count: int = 0
+	var failing_labels: Array[String] = []
+	for category: BetterDotBlocksPaletteCategory in catalog.categories:
+		if category.node_filter_tag == BetterDotBlocksPaletteCategory.FILTER_TAG_CORE:
+			continue
+		var base_class_name: String = category.node_filter_tag
+		if not ClassDB.class_exists(base_class_name):
+			base_class_name = "Node2D"
+		for template: BetterDotBlocksTemplate in catalog.list_templates_for_category(category.category_id):
+			checked_template_count += 1
+			var probe_script: GDScript = GDScript.new()
+			probe_script.source_code = _build_preset_probe_source(base_class_name, template)
+			if probe_script.reload() != OK:
+				failing_labels.append("".join(template.resolve_palette_segments()))
+	_assert_true(
+		checked_template_count > 600 and failing_labels.is_empty(),
+		"All " + str(checked_template_count) + " preset blocks compile with default inputs (issue #9)"
+		+ ("" if failing_labels.is_empty() else " | failing: " + ", ".join(failing_labels))
+	)
+
+
+func _build_preset_probe_source(base_class_name: String, template: BetterDotBlocksTemplate) -> String:
+	var expanded_code: String = template.format.code_pattern
+	var default_values: Array[String] = template.format.default_socket_values
+	for socket_index in range(default_values.size()):
+		expanded_code = expanded_code.replace("{" + str(socket_index) + "}", default_values[socket_index])
+	# Scratch-style lists and messages are user-created; declare the default names the presets use.
+	var probe_header: String = "extends " + base_class_name + "\nvar my_variable = 0\nvar my_list: Array = []\n"
+	if expanded_code.begins_with("func "):
+		return probe_header + expanded_code + "\n\tpass\n"
+	# Wrap in a loop so loop-only blocks such as break and continue are checked in valid context.
+	var probe_body: String = "func _probe_body() -> void:\n\tfor _probe_index in range(1):\n"
+	if template.identity.shape_kind == BetterDotBlocksTemplate.ShapeKind.VALUE_EXPRESSION:
+		return probe_header + probe_body + "\t\tvar _probe_value = " + expanded_code + "\n"
+	for code_line: String in expanded_code.split("\n"):
+		probe_body += "\t\t" + code_line + "\n"
+	if expanded_code.strip_edges().ends_with(":"):
+		probe_body += "\t\t\tpass\n"
+	return probe_header + probe_body
+
+
+func _verify_multi_file_preset_loading() -> void:
+	var fixture_directory_path: String = "user://bdbc_multi_file_fixture"
+	DirAccess.make_dir_recursive_absolute(fixture_directory_path.path_join("bundled"))
+	_write_text_file(
+		fixture_directory_path.path_join("bundled/base.yaml"),
+		"BDBC: True\nCategories:\n  Tricks:\n    spin (): rotation += ([INPUT,1])\n    hop: position.y -= 10\n"
+	)
+	_write_text_file(
+		fixture_directory_path.path_join("extra.yml"),
+		"BDBC: True\nCategories:\n  Tricks:\n    spin (): rotation_degrees += ([INPUT,90])\n    wave: print(\"hi\")\n"
+	)
+	_write_text_file(
+		fixture_directory_path.path_join("notes.yaml"),
+		"Categories:\n  Ignored:\n    nothing: pass\n"
+	)
+	var catalog: BetterDotBlocksPaletteCatalog = BetterDotBlocksPaletteCatalog.new()
+	catalog.load_presets_from_directory(fixture_directory_path)
+	var trick_templates: Array[BetterDotBlocksTemplate] = catalog.list_templates_for_category("tricks")
+	var trick_patterns: Array[String] = []
+	for template: BetterDotBlocksTemplate in trick_templates:
+		trick_patterns.append(template.format.code_pattern)
+	_assert_equals(
+		trick_patterns,
+		["rotation_degrees += {0}", "position.y -= 10", "print(\"hi\")"],
+		"Preset files merge same-named categories, load .yml, and later files override blocks (issue #7)"
+	)
+	_assert_true(
+		not catalog.categories_by_id.has("ignored"),
+		"YAML files without BDBC: True are ignored"
+	)
+
+
+func _write_text_file(file_path: String, file_text: String) -> void:
+	var file_handle: FileAccess = FileAccess.open(file_path, FileAccess.WRITE)
+	file_handle.store_string(file_text)
+	file_handle.close()
+
+
+func _verify_preset_runtime_helpers() -> void:
+	_assert_equals(
+		BetterDotBlocksListLibrary.reversed_copy([1, 2, 3]),
+		[3, 2, 1],
+		"List reverse helper returns a reversed copy"
+	)
+	_assert_equals(
+		BetterDotBlocksOperatorLibrary.evaluate_expression("1 + 1"),
+		2,
+		"Expression helper parses and evaluates GDScript expressions"
+	)
+	_assert_equals(
+		BetterDotBlocksOperatorLibrary.letters_from_to("hello", 2, 4),
+		"ell",
+		"letters_from_to uses 1-based inclusive Scratch indexing"
+	)
+	_assert_true(
+		is_equal_approx(BetterDotBlocksOperatorLibrary.sin_deg(90.0), 1.0),
+		"Degree-based trig helpers match Scratch semantics"
+	)
+
+
+func _create_wheel_event(wheel_button: MouseButton) -> InputEventMouseButton:
+	var wheel_event: InputEventMouseButton = InputEventMouseButton.new()
+	wheel_event.button_index = wheel_button
+	wheel_event.pressed = true
+	wheel_event.factor = 1.0
+	return wheel_event
 
 
 func _verify_mode_transitions() -> void:

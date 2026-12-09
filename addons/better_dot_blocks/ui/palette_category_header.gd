@@ -8,7 +8,7 @@ signal node_filter_changed(filter_tag: String)
 signal canvas_block_trashed(node_id: int)
 
 const OUTER_MARGIN_PIXELS: int = 4
-const LABEL_LEFT_PADDING_PIXELS: int = 8
+const LABEL_LEFT_PADDING_PIXELS: int = 6
 const FILTER_ROW_GAP_PIXELS: int = 4
 const FILTER_HORIZONTAL_PADDING_PIXELS: int = 6
 const FILTER_VERTICAL_PADDING_PIXELS: int = 3
@@ -69,11 +69,13 @@ func configure_categories(
 	_ordered_categories = categories.duplicate()
 	_clear_existing_buttons()
 	_selected_category_id = active_category_id
+	var short_title_counts_by_title: Dictionary = _count_short_titles(categories)
 	for category: BetterDotBlocksPaletteCategory in categories:
 		if category == null:
 			continue
 		_categories_by_id[category.category_id] = category
-		var cell_button: Button = _create_category_button(category)
+		var is_short_title_unique: bool = short_title_counts_by_title[category.resolve_short_title()] == 1
+		var cell_button: Button = _create_category_button(category, is_short_title_unique)
 		_controls.category_grid.add_child(cell_button)
 		_buttons_by_category_id[category.category_id] = cell_button
 	_update_scroll_container_height()
@@ -368,9 +370,27 @@ func _update_scroll_container_height() -> void:
 	_controls.category_scroll.custom_minimum_size = Vector2(0.0, float(target_height_pixels))
 
 
-func _create_category_button(category: BetterDotBlocksPaletteCategory) -> Button:
+# With the "All" filter several node types share a short title, so those keep their full title.
+func _count_short_titles(categories: Array[BetterDotBlocksPaletteCategory]) -> Dictionary:
+	var short_title_counts_by_title: Dictionary = {}
+	for category: BetterDotBlocksPaletteCategory in categories:
+		if category == null:
+			continue
+		var short_title: String = category.resolve_short_title()
+		short_title_counts_by_title[short_title] = int(short_title_counts_by_title.get(short_title, 0)) + 1
+	return short_title_counts_by_title
+
+
+func _create_category_button(
+	category: BetterDotBlocksPaletteCategory,
+	is_short_title_unique: bool
+) -> Button:
 	var cell_button: Button = Button.new()
-	cell_button.text = category.display_title
+	cell_button.text = (
+		category.resolve_short_title()
+		if is_short_title_unique
+		else category.resolve_abbreviated_title()
+	)
 	cell_button.tooltip_text = (
 		category.display_title + " (" + category.source_preset_name + ")"
 		if not category.source_preset_name.is_empty()

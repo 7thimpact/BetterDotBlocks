@@ -16,6 +16,7 @@
   - Responsive split layout gives maximum viewport space to the block canvas, with interactive zoom controls (`− 100% +`, `Ctrl + Mouse Wheel`, `Ctrl + +` / `-` / `0`).
 - **Custom YAML Block Presets (`BDBC: True`) & Built-In GDScript Preset Packs:**
   - Drop any number of `.yaml` / `.yml` preset files with `BDBC: True` into `addons/better_dot_blocks/config/` (or `config/presets/`).
+  - Files load recursively from `config/`, subfolders first, so top-level files such as `config.yaml` load last. Categories with the same title in several files merge, and a block key redefined in a later file replaces the earlier block.
   - Ships with **9 PenguinMod/Scratch-to-GDScript 4.x preset packs** (`motion`, `looks`, `sound`, `events`, `control`, `sensing`, `operators`, `variables`, `lists` across `Node2D`, `CharacterBody2D`, `Node3D`, and `CharacterBody3D`), automatically filtered by the script's `extends` type or selectable via the palette filter dropdown.
   - Friendly palette labels (such as `N2D move () steps`) display autofilled `[INPUT,10]` sockets in the menu and expand into real GDScript blocks on the canvas.
 
@@ -34,6 +35,19 @@ Categories:
       velocity = ([INPUT,10]) * (Vector2.RIGHT.rotated(rotation))
       move_and_slide()
 ```
+
+### Runtime helpers used by presets
+
+Some Scratch/PenguinMod blocks have no one-line GDScript equivalent. Presets call small static helpers that ship with the addon, so generated scripts compile as long as the addon folder stays in the project:
+
+| Class | Helpers |
+| --- | --- |
+| `BetterDotBlocksOperatorLibrary` | `sin_deg`, `cos_deg`, `tan_deg`, `asin_deg`, `acos_deg`, `atan_deg`, `log10`, `log2`, `gcd`, `lcm`, `letters_from_to`, `evaluate_expression` |
+| `BetterDotBlocksListLibrary` | `reversed_copy` |
+| `BetterDotBlocksSpeechLibrary` | `speak_text`, `stop_speaking` (prints, and speaks when `audio/general/text_to_speech` is enabled) |
+| `BetterDotBlocksMotionLibrary` | `get_mouse_position_3d` |
+
+Every `[INPUT,X]` autofill must itself be valid GDScript: dropdown-style inputs default to the code for their first option (for example `KEY_SPACE`, `get_global_mouse_position()`), and the comment beside each entry lists the code for the other options. The headless suite compiles every preset block with its defaults.
 
 ## Running Automated Verification
 

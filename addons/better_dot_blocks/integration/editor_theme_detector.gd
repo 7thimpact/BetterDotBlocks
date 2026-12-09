@@ -72,6 +72,21 @@ static func compute_proportional_scale_fraction(
 	return clamped_scale_fraction * font_ratio_fraction
 
 
+static func compute_unscaled_font_size_pixels(
+	scaled_font_size_pixels: int,
+	raw_editor_scale_fraction: float
+) -> int:
+	var clamped_scale_fraction: float = clampf(
+		raw_editor_scale_fraction,
+		MINIMUM_EDITOR_SCALE_FRACTION,
+		MAXIMUM_EDITOR_SCALE_FRACTION
+	)
+	var unscaled_font_size_pixels: int = roundi(
+		float(scaled_font_size_pixels) / clamped_scale_fraction
+	)
+	return _clamp_code_font_size_pixels(unscaled_font_size_pixels)
+
+
 func synchronize_workspace_theme_and_scale(
 	workspace_state: BetterDotBlocksWorkspaceState,
 	active_code_edit: CodeEdit = null
@@ -123,18 +138,23 @@ func detect_is_dark_theme(active_code_edit: CodeEdit = null) -> bool:
 	return DEFAULT_IS_DARK_THEME
 
 
+## Returns the code font size before editor scaling, so callers can multiply by editor scale once.
 func detect_code_font_size_pixels(active_code_edit: CodeEdit = null) -> int:
+	var editor_settings: EditorSettings = fetch_live_editor_settings()
+	if _has_numeric_setting(editor_settings, SETTING_CODE_FONT_SIZE):
+		var configured_value: Variant = editor_settings.get_setting(SETTING_CODE_FONT_SIZE)
+		return _clamp_code_font_size_pixels(int(configured_value))
+
+	# The script editor's override already includes editor scale (and its own text zoom),
+	# so it is unscaled here to avoid applying HiDPI scale twice.
 	if _has_code_edit_font_size_override(active_code_edit):
 		var override_font_size_pixels: int = active_code_edit.get_theme_font_size(
 			CODE_EDIT_FONT_SIZE_NAME
 		)
-		return _clamp_code_font_size_pixels(override_font_size_pixels)
-
-	var editor_settings: EditorSettings = fetch_live_editor_settings()
-	if editor_settings != null and editor_settings.has_setting(SETTING_CODE_FONT_SIZE):
-		var configured_value: Variant = editor_settings.get_setting(SETTING_CODE_FONT_SIZE)
-		if typeof(configured_value) == TYPE_INT or typeof(configured_value) == TYPE_FLOAT:
-			return _clamp_code_font_size_pixels(int(configured_value))
+		return compute_unscaled_font_size_pixels(
+			override_font_size_pixels,
+			detect_raw_editor_scale_fraction()
+		)
 
 	if _has_themed_code_edit_font_size(active_code_edit):
 		var themed_font_size_pixels: int = active_code_edit.get_theme_font_size(
@@ -239,6 +259,16 @@ static func _has_opaque_color_setting(
 		return false
 	var setting_color: Color = setting_value
 	return setting_color.a > MINIMUM_OPAQUE_ALPHA_FRACTION
+
+
+static func _has_numeric_setting(
+	editor_settings: EditorSettings,
+	setting_path: String
+) -> bool:
+	if editor_settings == null or not editor_settings.has_setting(setting_path):
+		return false
+	var setting_type: int = typeof(editor_settings.get_setting(setting_path))
+	return setting_type == TYPE_INT or setting_type == TYPE_FLOAT
 
 
 static func _has_preset_theme_hint(editor_settings: EditorSettings) -> bool:

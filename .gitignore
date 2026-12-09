@@ -7,3 +7,6 @@ export_presets.cfg
 # OS metadata
 .DS_Store
 Thumbs.db
+
+# Claude Code agent worktrees
+.claude/worktrees/

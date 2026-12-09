@@ -1,21 +1,36 @@
 @tool
 class_name BetterDotBlocksCanvasPanel
 extends PanelContainer
-## Line-numbered Droplet block canvas with synchronized left gutter, root drop zone, and target bar.
+## Line-numbered Droplet block canvas with synchronized left gutter, positional drop slots, and target bar.
 
-signal template_dropped(template_id: String, target_container_node_id: int)
+signal template_dropped(template_id: String, target_container_node_id: int, insertion_index: int)
+signal block_relocation_requested(node_id: int, target_container_node_id: int, insertion_index: int)
+signal socket_drop_requested(drag_payload: Dictionary, target_node_id: int, socket_index: int)
 signal socket_value_changed(node_id: int, socket_index: int, updated_text: String)
 signal container_target_toggled(node_id: int)
 signal target_reset_requested()
-signal block_move_requested(node_id: int, direction_offset: int)
+signal block_selected(node_id: int)
+signal block_duplicate_requested(node_id: int)
 signal block_delete_requested(node_id: int)
 signal zoom_step_requested(step_count: int)
+signal zoom_reset_requested()
 
 const STATUS_BAR_HEIGHT_PIXELS: int = 26
+## The status strip expands to fill the row, so it needs no minimum width of its own.
+const STATUS_BAR_MINIMUM_WIDTH_PIXELS: int = 0
 const STATUS_BAR_HORIZONTAL_PADDING_PIXELS: int = 10
 const STATUS_BAR_BORDER_WIDTH_PIXELS: int = 1
 const STATUS_BAR_ACTIVE_LEFT_BAR_PIXELS: int = 4
 const STATUS_BAR_ACTIVE_TINT_ALPHA_FRACTION: float = 0.10
+
+const ZOOM_BUTTON_MINIMUM_WIDTH_PIXELS: int = 26
+const ZOOM_PERCENT_BUTTON_MINIMUM_WIDTH_PIXELS: int = 52
+const ZOOM_OUT_TEXT: String = "−"
+const ZOOM_IN_TEXT: String = "+"
+const ZOOM_OUT_TOOLTIP: String = "Zoom out (Ctrl/Cmd + mouse wheel down, Ctrl/Cmd + −, or pinch)"
+const ZOOM_IN_TOOLTIP: String = "Zoom in (Ctrl/Cmd + mouse wheel up, Ctrl/Cmd + +, or pinch)"
+const ZOOM_RESET_TOOLTIP: String = "Reset zoom to 100% (Ctrl/Cmd + 0)"
+const PERCENT_PER_FRACTION: float = 100.0
 
 const TOP_LEVEL_TARGET_TEXT: String = "Target: Top-level script"
 const NESTED_TARGET_TEXT: String = "Target: Nested block (Click to reset to top-level)"
@@ -26,7 +41,8 @@ const GUTTER_HORIZONTAL_PADDING_PIXELS: float = 6.0
 const MINIMUM_GUTTER_TEXT_WIDTH_PIXELS: float = 1.0
 const EMPTY_GUTTER_HEADER_HALF_HEIGHT_PIXELS: float = 14.0
 const BASELINE_CENTER_FRACTION: float = 0.5
-const BLANK_LINE_SPACER_HEIGHT_PIXELS: float = 14.0
+# The drag preview pins its top edge exactly on the chosen slot, so the bar must draw above it.
+const DROP_HIGHLIGHT_Z_INDEX: int = 1
 
 const MAXIMUM_SCROLL_SEARCH_SNAPSHOT_COUNT: int = 4096
 const SNAPSHOT_KEY_LINE_NUMBER: String = "line_number"
@@ -38,9 +54,18 @@ class LineNumberGutter extends Control:
 	var _code_font: SystemFont = BetterDotBlocksBlockWidget.create_monospace_font()
 
 	var _is_dark_theme: bool = false
+	var _scale_fraction: float = 1.0
 
 	func set_dark_theme(is_dark_theme: bool) -> void:
 		_is_dark_theme = is_dark_theme
+		queue_redraw()
+
+	func set_scale_fraction(scale_fraction: float) -> void:
+		_scale_fraction = scale_fraction
+		custom_minimum_size.x = BetterDotBlocksPaletteTheme.scale_pixels(
+			float(BetterDotBlocksPaletteTheme.GUTTER_MINIMUM_WIDTH_PIXELS),
+			scale_fraction
+		)
 		queue_redraw()
 
 	func _init() -> void:
@@ -85,7 +110,10 @@ class LineNumberGutter extends Control:
 		line_text: String,
 		vertical_center_pixels: float
 	) -> void:
-		var font_size_pixels: int = BetterDotBlocksPaletteTheme.CODE_FONT_SIZE_PIXELS
+		var font_size_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+			BetterDotBlocksPaletteTheme.CODE_FONT_SIZE_PIXELS,
+			_scale_fraction
+		)
 		var ascent_pixels: float = _code_font.get_ascent(font_size_pixels)
 		var descent_pixels: float = _code_font.get_descent(font_size_pixels)
 		var baseline_vertical_pixels: float = (
@@ -110,8 +138,55 @@ class LineNumberGutter extends Control:
 		)
 
 
+class DropHighlightOverlay extends Control:
+	## Nullable while no drag hovers the canvas.
+	var _active_slot: BetterDotBlocksDropSlotResolver.DropSlot = null
+	var _scale_fraction: float = 1.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		z_index = DROP_HIGHLIGHT_Z_INDEX
+
+	func show_slot(slot: BetterDotBlocksDropSlotResolver.DropSlot, scale_fraction: float) -> void:
+		_active_slot = slot
+		_scale_fraction = scale_fraction
+		queue_redraw()
+
+	func hide_slot() -> void:
+		if _active_slot == null:
+			return
+		_active_slot = null
+		queue_redraw()
+
+	func get_active_slot() -> BetterDotBlocksDropSlotResolver.DropSlot:
+		return _active_slot
+
+	func _draw() -> void:
+		if _active_slot == null:
+			return
+		var highlight_points: PackedVector2Array = (
+			BetterDotBlocksPolygonGeometry.build_drop_highlight_polyline(
+				_active_slot.anchor_global_pixels - global_position,
+				_active_slot.bar_width_pixels,
+				_scale_fraction
+			)
+		)
+		var thickness_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+			BetterDotBlocksPaletteTheme.DROP_HIGHLIGHT_THICKNESS_PIXELS,
+			_scale_fraction
+		)
+		draw_polyline(
+			highlight_points,
+			BetterDotBlocksPaletteTheme.DROP_HIGHLIGHT_BAR_COLOR,
+			thickness_pixels,
+			true
+		)
+
+
 class CanvasRootDropZone extends MarginContainer:
-	signal root_template_dropped(template_id: String)
+	## Bound by the canvas panel so empty canvas space resolves drops with the same slot logic.
+	var drop_evaluator: Callable = Callable()
+	var drop_performer: Callable = Callable()
 
 	func _init() -> void:
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -123,24 +198,25 @@ class CanvasRootDropZone extends MarginContainer:
 		add_theme_constant_override("margin_top", padding_pixels)
 		add_theme_constant_override("margin_bottom", padding_pixels)
 
-	func _can_drop_data(_at_position: Vector2, drag_data: Variant) -> bool:
-		return BetterDotBlocksBlockWidget.is_palette_template_drag_data(drag_data)
+	func _can_drop_data(at_position: Vector2, drag_data: Variant) -> bool:
+		if not drop_evaluator.is_valid():
+			return false
+		return bool(drop_evaluator.call(get_global_transform() * at_position, drag_data))
 
 	func _drop_data(at_position: Vector2, drag_data: Variant) -> void:
-		if not _can_drop_data(at_position, drag_data):
-			return
-		var dropped_template_id: String = BetterDotBlocksBlockWidget.extract_dragged_template_id(
-			drag_data
-		)
-		root_template_dropped.emit(dropped_template_id)
+		if drop_performer.is_valid():
+			drop_performer.call(get_global_transform() * at_position, drag_data)
 
 
 class CanvasLayoutControls extends RefCounted:
 	var status_button: Button = null
+	var zoom_buttons: Array[Button] = []
+	var zoom_percent_button: Button = null
 	var scroll_area: ScrollContainer = null
 	var gutter: LineNumberGutter = null
 	var root_drop_zone: CanvasRootDropZone = null
 	var block_stack: VBoxContainer = null
+	var drop_highlight_overlay: DropHighlightOverlay = null
 	var root_widgets: Array[BetterDotBlocksBlockWidget] = []
 
 
@@ -149,8 +225,12 @@ var _serializer: BetterDotBlocksGdscriptSerializer = BetterDotBlocksGdscriptSeri
 var _is_nested_target_active: bool = false
 var _is_dark_theme: bool = false
 var _scale_fraction: float = 1.0
+var _toolbar_scale_fraction: float = 1.0
 var _last_root_blocks: Array[BetterDotBlocksNode] = []
 var _last_selected_container_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
+var _last_selected_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
+var _drop_slot_resolver: BetterDotBlocksDropSlotResolver = BetterDotBlocksDropSlotResolver.new()
+var _zoom_input_interpreter: BetterDotBlocksZoomInputInterpreter = BetterDotBlocksZoomInputInterpreter.new()
 
 
 func _init() -> void:
@@ -164,10 +244,13 @@ func _init() -> void:
 
 func render_document_blocks(
 	root_blocks: Array[BetterDotBlocksNode],
-	selected_container_node_id: int
+	selected_container_node_id: int,
+	selected_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
 ) -> void:
 	_last_root_blocks = root_blocks
 	_last_selected_container_node_id = selected_container_node_id
+	_last_selected_node_id = selected_node_id
+	clear_drop_highlight()
 	_serializer.assign_line_numbers_only(root_blocks)
 	_update_target_status_strip(selected_container_node_id)
 	_clear_block_stack()
@@ -177,7 +260,9 @@ func render_document_blocks(
 	var block_stack: VBoxContainer = _layout.block_stack
 	for block_node: BetterDotBlocksNode in root_blocks:
 		if block_node.structure.is_blank_line:
-			block_stack.add_child(_create_blank_line_spacer())
+			block_stack.add_child(
+				BetterDotBlocksBlockWidget.create_blank_line_spacer(_scale_fraction)
+			)
 			continue
 		var block_widget: BetterDotBlocksBlockWidget = _create_root_block_widget(
 			block_node,
@@ -193,22 +278,174 @@ func apply_visual_theme(is_dark_theme: bool, scale_fraction: float) -> void:
 	_is_dark_theme = is_dark_theme
 	_scale_fraction = maxf(0.5, scale_fraction)
 	_apply_canvas_surface_style()
+	_apply_zoom_bar_styles()
 	if _layout.gutter != null:
 		var gutter: LineNumberGutter = _layout.gutter
 		gutter.set_dark_theme(is_dark_theme)
-	render_document_blocks(_last_root_blocks, _last_selected_container_node_id)
+		gutter.set_scale_fraction(_scale_fraction)
+	render_document_blocks(
+		_last_root_blocks,
+		_last_selected_container_node_id,
+		_last_selected_node_id
+	)
 
 
-func _gui_input(input_event: InputEvent) -> void:
-	var wheel_event: InputEventMouseButton = input_event as InputEventMouseButton
-	if wheel_event == null or not wheel_event.is_command_or_control_pressed():
+func update_selection_highlight(selected_node_id: int) -> void:
+	_last_selected_node_id = selected_node_id
+	for root_widget: BetterDotBlocksBlockWidget in _layout.root_widgets:
+		if is_instance_valid(root_widget):
+			root_widget.update_selected_node_highlight(selected_node_id, _last_selected_container_node_id)
+
+
+func evaluate_canvas_drop(global_cursor_point: Vector2, drag_data: Variant) -> bool:
+	var drop_slot: BetterDotBlocksDropSlotResolver.DropSlot = _resolve_drop_slot(
+		global_cursor_point,
+		drag_data
+	)
+	if drop_slot == null:
+		clear_drop_highlight()
+		return false
+	if _layout.drop_highlight_overlay != null:
+		_layout.drop_highlight_overlay.show_slot(drop_slot, _scale_fraction)
+	return true
+
+
+func perform_canvas_drop(global_cursor_point: Vector2, drag_data: Variant) -> void:
+	var drop_slot: BetterDotBlocksDropSlotResolver.DropSlot = _resolve_drop_slot(
+		global_cursor_point,
+		drag_data
+	)
+	clear_drop_highlight()
+	if drop_slot == null:
 		return
-	if wheel_event.button_index == MOUSE_BUTTON_WHEEL_UP:
-		zoom_step_requested.emit(1)
-		accept_event()
-	if wheel_event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-		zoom_step_requested.emit(-1)
-		accept_event()
+	if BetterDotBlocksBlockWidget.is_palette_template_drag_data(drag_data):
+		var template_id: String = BetterDotBlocksBlockWidget.extract_dragged_template_id(drag_data)
+		template_dropped.emit(template_id, drop_slot.container_node_id, drop_slot.insertion_index)
+		return
+	var dragged_node_id: int = BetterDotBlocksBlockWidget.extract_dragged_node_id(drag_data)
+	block_relocation_requested.emit(
+		dragged_node_id,
+		drop_slot.container_node_id,
+		drop_slot.insertion_index
+	)
+
+
+func clear_drop_highlight() -> void:
+	if _layout.drop_highlight_overlay != null:
+		_layout.drop_highlight_overlay.hide_slot()
+
+
+## Nullable: exposed so tests and tooling can see which slot the current drag would land in.
+func get_highlighted_drop_slot() -> BetterDotBlocksDropSlotResolver.DropSlot:
+	if _layout.drop_highlight_overlay == null:
+		return null
+	return _layout.drop_highlight_overlay.get_active_slot()
+
+
+## Nullable when the payload is not a block drag or the canvas has nowhere to put it.
+func _resolve_drop_slot(
+	global_cursor_point: Vector2,
+	drag_data: Variant
+) -> BetterDotBlocksDropSlotResolver.DropSlot:
+	if not BetterDotBlocksBlockWidget.is_any_block_drag_data(drag_data):
+		return null
+	if _layout.block_stack == null:
+		return null
+	var root_source: BetterDotBlocksDropSlotResolver.SlotListSource = (
+		BetterDotBlocksDropSlotResolver.SlotListSource.new()
+	)
+	root_source.nodes = _last_root_blocks
+	root_source.widgets = _layout.root_widgets
+	root_source.first_slot_anchor_global_pixels = _layout.block_stack.global_position
+	var dragged_node_id: int = BetterDotBlocksBlockWidget.extract_dragged_node_id(drag_data)
+	_drop_slot_resolver.collect_slots(root_source, dragged_node_id, _scale_fraction)
+	var grab_offset_pixels: Vector2 = BetterDotBlocksBlockWidget.extract_grab_offset_pixels(drag_data)
+	return _drop_slot_resolver.find_nearest_slot(global_cursor_point - grab_offset_pixels)
+
+
+## The status strip and zoom bar follow the editor interface scale, not the canvas zoom,
+## so the zoom controls stay put while the blocks grow or shrink.
+func apply_toolbar_scale(interface_scale_fraction: float) -> void:
+	_toolbar_scale_fraction = maxf(
+		BetterDotBlocksWorkspaceState.MINIMUM_INTERFACE_SCALE_FRACTION,
+		interface_scale_fraction
+	)
+	if _layout.status_button != null:
+		_scale_toolbar_button(_layout.status_button, STATUS_BAR_MINIMUM_WIDTH_PIXELS)
+	for zoom_button: Button in _layout.zoom_buttons:
+		var base_width_pixels: int = (
+			ZOOM_PERCENT_BUTTON_MINIMUM_WIDTH_PIXELS
+			if zoom_button == _layout.zoom_percent_button
+			else ZOOM_BUTTON_MINIMUM_WIDTH_PIXELS
+		)
+		_scale_toolbar_button(zoom_button, base_width_pixels)
+	_apply_zoom_bar_styles()
+	_update_target_status_strip(_last_selected_container_node_id)
+
+
+func _scale_toolbar_button(toolbar_button: Button, base_width_pixels: int) -> void:
+	toolbar_button.custom_minimum_size = Vector2(
+		float(_scale_toolbar_pixels(base_width_pixels)),
+		float(_scale_toolbar_pixels(STATUS_BAR_HEIGHT_PIXELS))
+	)
+	toolbar_button.add_theme_font_size_override(
+		"font_size",
+		_scale_toolbar_pixels(BetterDotBlocksPaletteTheme.ACTION_BUTTON_FONT_SIZE_PIXELS)
+	)
+
+
+func _scale_toolbar_pixels(base_pixels: int) -> int:
+	if base_pixels <= 0:
+		return 0
+	return BetterDotBlocksPaletteTheme.scale_integer_pixels(base_pixels, _toolbar_scale_fraction)
+
+
+# Zoom is read in _input rather than _gui_input because the scroll area consumes wheel events
+# (and socket LineEdits stop them) before they can bubble up to this panel.
+func _input(input_event: InputEvent) -> void:
+	if not _is_zoom_input_target(input_event):
+		return
+	var zoom_request: BetterDotBlocksZoomInputInterpreter.ZoomRequest = (
+		_zoom_input_interpreter.interpret_input_event(input_event)
+	)
+	if not zoom_request.is_zoom_request():
+		return
+	get_viewport().set_input_as_handled()
+	if zoom_request.kind == BetterDotBlocksZoomInputInterpreter.RequestKind.RESET:
+		zoom_reset_requested.emit()
+		return
+	if zoom_request.step_count != 0:
+		zoom_step_requested.emit(zoom_request.step_count)
+
+
+func set_zoom_display(zoom_fraction: float) -> void:
+	if _layout.zoom_percent_button == null:
+		return
+	var zoom_percent_button: Button = _layout.zoom_percent_button
+	zoom_percent_button.text = str(roundi(zoom_fraction * PERCENT_PER_FRACTION)) + "%"
+
+
+func _is_zoom_input_target(input_event: InputEvent) -> bool:
+	if not is_visible_in_tree():
+		return false
+	if input_event is InputEventMouse:
+		return _is_point_over_canvas((input_event as InputEventMouse).position)
+	if input_event is InputEventGesture:
+		return _is_point_over_canvas((input_event as InputEventGesture).position)
+	if input_event is InputEventKey:
+		return _is_point_over_canvas(get_global_mouse_position()) or _has_focus_within_canvas()
+	return false
+
+
+func _is_point_over_canvas(viewport_point_pixels: Vector2) -> bool:
+	return get_global_rect().has_point(viewport_point_pixels)
+
+
+func _has_focus_within_canvas() -> bool:
+	var focus_owner: Control = get_viewport().gui_get_focus_owner()
+	if focus_owner == null:
+		return false
+	return focus_owner == self or is_ancestor_of(focus_owner)
 
 
 func refresh_line_numbers(root_blocks: Array[BetterDotBlocksNode]) -> void:
@@ -268,17 +505,17 @@ static func _find_first_snapshot_at_or_after_line(
 	return {}
 
 
-func _can_drop_data(_at_position: Vector2, drag_data: Variant) -> bool:
-	return BetterDotBlocksBlockWidget.is_palette_template_drag_data(drag_data)
+func _notification(what_notification: int) -> void:
+	if what_notification == NOTIFICATION_DRAG_END:
+		clear_drop_highlight()
+
+
+func _can_drop_data(at_position: Vector2, drag_data: Variant) -> bool:
+	return evaluate_canvas_drop(get_global_transform() * at_position, drag_data)
 
 
 func _drop_data(at_position: Vector2, drag_data: Variant) -> void:
-	if not _can_drop_data(at_position, drag_data):
-		return
-	var dropped_template_id: String = BetterDotBlocksBlockWidget.extract_dragged_template_id(
-		drag_data
-	)
-	_handle_root_template_dropped(dropped_template_id)
+	perform_canvas_drop(get_global_transform() * at_position, drag_data)
 
 
 func _apply_canvas_surface_style() -> void:
@@ -294,9 +531,15 @@ func _build_canvas_layout() -> void:
 	outer_column.add_theme_constant_override("separation", 0)
 	add_child(outer_column)
 
+	var status_row: HBoxContainer = HBoxContainer.new()
+	status_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status_row.add_theme_constant_override("separation", 0)
+	outer_column.add_child(status_row)
+
 	var status_button: Button = _create_status_strip_button()
-	outer_column.add_child(status_button)
+	status_row.add_child(status_button)
 	_layout.status_button = status_button
+	_append_zoom_bar(status_row)
 
 	var scroll_area: ScrollContainer = ScrollContainer.new()
 	scroll_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -313,6 +556,10 @@ func _build_canvas_layout() -> void:
 
 	_populate_editor_columns(editor_columns)
 
+	var drop_highlight_overlay: DropHighlightOverlay = DropHighlightOverlay.new()
+	add_child(drop_highlight_overlay)
+	_layout.drop_highlight_overlay = drop_highlight_overlay
+
 
 func _populate_editor_columns(editor_columns: HBoxContainer) -> void:
 	var gutter: LineNumberGutter = LineNumberGutter.new()
@@ -320,7 +567,8 @@ func _populate_editor_columns(editor_columns: HBoxContainer) -> void:
 	_layout.gutter = gutter
 
 	var root_drop_zone: CanvasRootDropZone = CanvasRootDropZone.new()
-	root_drop_zone.root_template_dropped.connect(_handle_root_template_dropped)
+	root_drop_zone.drop_evaluator = evaluate_canvas_drop
+	root_drop_zone.drop_performer = perform_canvas_drop
 	editor_columns.add_child(root_drop_zone)
 	_layout.root_drop_zone = root_drop_zone
 
@@ -349,6 +597,87 @@ func _create_status_strip_button() -> Button:
 	)
 	status_button.pressed.connect(_handle_status_strip_pressed)
 	return status_button
+
+
+func _append_zoom_bar(status_row: HBoxContainer) -> void:
+	var zoom_out_button: Button = _create_zoom_bar_button(
+		ZOOM_OUT_TEXT,
+		ZOOM_OUT_TOOLTIP,
+		ZOOM_BUTTON_MINIMUM_WIDTH_PIXELS
+	)
+	zoom_out_button.pressed.connect(_handle_zoom_out_pressed)
+	status_row.add_child(zoom_out_button)
+
+	var zoom_percent_button: Button = _create_zoom_bar_button(
+		"100%",
+		ZOOM_RESET_TOOLTIP,
+		ZOOM_PERCENT_BUTTON_MINIMUM_WIDTH_PIXELS
+	)
+	zoom_percent_button.pressed.connect(_handle_zoom_reset_pressed)
+	status_row.add_child(zoom_percent_button)
+	_layout.zoom_percent_button = zoom_percent_button
+
+	var zoom_in_button: Button = _create_zoom_bar_button(
+		ZOOM_IN_TEXT,
+		ZOOM_IN_TOOLTIP,
+		ZOOM_BUTTON_MINIMUM_WIDTH_PIXELS
+	)
+	zoom_in_button.pressed.connect(_handle_zoom_in_pressed)
+	status_row.add_child(zoom_in_button)
+
+	_layout.zoom_buttons = [zoom_out_button, zoom_percent_button, zoom_in_button]
+	_apply_zoom_bar_styles()
+
+
+func _create_zoom_bar_button(
+	button_text: String,
+	tooltip: String,
+	minimum_width_pixels: int
+) -> Button:
+	var zoom_button: Button = Button.new()
+	zoom_button.text = button_text
+	zoom_button.tooltip_text = tooltip
+	zoom_button.focus_mode = Control.FOCUS_NONE
+	zoom_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	zoom_button.custom_minimum_size = Vector2(
+		float(minimum_width_pixels),
+		float(STATUS_BAR_HEIGHT_PIXELS)
+	)
+	zoom_button.add_theme_font_size_override(
+		"font_size",
+		BetterDotBlocksPaletteTheme.ACTION_BUTTON_FONT_SIZE_PIXELS
+	)
+	return zoom_button
+
+
+func _apply_zoom_bar_styles() -> void:
+	var text_color: Color = BetterDotBlocksPaletteTheme.resolve_unselected_category_text_color(
+		_is_dark_theme
+	)
+	var idle_style: StyleBoxFlat = _build_status_strip_stylebox(false)
+	idle_style.content_margin_left = 0
+	idle_style.content_margin_right = 0
+	var hover_style: StyleBoxFlat = idle_style.duplicate() as StyleBoxFlat
+	hover_style.bg_color = BetterDotBlocksPaletteTheme.resolve_canvas_surface_color(_is_dark_theme)
+	for zoom_button: Button in _layout.zoom_buttons:
+		zoom_button.add_theme_stylebox_override("normal", idle_style)
+		zoom_button.add_theme_stylebox_override("hover", hover_style)
+		zoom_button.add_theme_stylebox_override("pressed", hover_style)
+		zoom_button.add_theme_color_override("font_color", text_color)
+		zoom_button.add_theme_color_override("font_hover_color", text_color)
+		zoom_button.add_theme_color_override("font_pressed_color", text_color)
+
+
+func _handle_zoom_out_pressed() -> void:
+	zoom_step_requested.emit(-1)
+
+
+func _handle_zoom_in_pressed() -> void:
+	zoom_step_requested.emit(1)
+
+
+func _handle_zoom_reset_pressed() -> void:
+	zoom_reset_requested.emit()
 
 
 func _update_target_status_strip(selected_container_node_id: int) -> void:
@@ -389,8 +718,9 @@ func _apply_status_strip_styles(status_button: Button, is_nested_active: bool) -
 
 func _build_status_strip_stylebox(is_nested_active: bool) -> StyleBoxFlat:
 	var strip_style: StyleBoxFlat = StyleBoxFlat.new()
-	strip_style.content_margin_left = STATUS_BAR_HORIZONTAL_PADDING_PIXELS
-	strip_style.content_margin_right = STATUS_BAR_HORIZONTAL_PADDING_PIXELS
+	var horizontal_padding_pixels: int = _scale_toolbar_pixels(STATUS_BAR_HORIZONTAL_PADDING_PIXELS)
+	strip_style.content_margin_left = horizontal_padding_pixels
+	strip_style.content_margin_right = horizontal_padding_pixels
 	strip_style.border_width_bottom = STATUS_BAR_BORDER_WIDTH_PIXELS
 	strip_style.border_color = BetterDotBlocksPaletteTheme.resolve_panel_border_color(_is_dark_theme)
 	if is_nested_active:
@@ -415,22 +745,18 @@ func _create_root_block_widget(
 		block_node,
 		selected_container_node_id,
 		_is_dark_theme,
-		_scale_fraction
+		_scale_fraction,
+		_last_selected_node_id
 	)
+	block_widget.bind_canvas_drop_delegate(self)
 	block_widget.socket_edited.connect(_handle_widget_socket_edited)
+	block_widget.item_dropped_into_socket.connect(_handle_widget_socket_item_dropped)
 	block_widget.container_target_toggled.connect(_handle_widget_target_toggled)
-	block_widget.move_requested.connect(_handle_widget_move_requested)
+	block_widget.block_selected.connect(_handle_widget_block_selected)
+	block_widget.duplicate_requested.connect(_handle_widget_duplicate_requested)
 	block_widget.delete_requested.connect(_handle_widget_delete_requested)
-	block_widget.template_dropped_into_container.connect(_handle_container_template_dropped)
 	block_widget.resized.connect(_schedule_gutter_refresh)
 	return block_widget
-
-
-func _create_blank_line_spacer() -> Control:
-	var blank_spacer: Control = Control.new()
-	blank_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	blank_spacer.custom_minimum_size = Vector2(0.0, BLANK_LINE_SPACER_HEIGHT_PIXELS)
-	return blank_spacer
 
 
 func _schedule_gutter_refresh() -> void:
@@ -456,17 +782,6 @@ func _handle_status_strip_pressed() -> void:
 		target_reset_requested.emit()
 
 
-func _handle_root_template_dropped(template_id: String) -> void:
-	template_dropped.emit(
-		template_id,
-		BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
-	)
-
-
-func _handle_container_template_dropped(template_id: String, container_node_id: int) -> void:
-	template_dropped.emit(template_id, container_node_id)
-
-
 func _handle_widget_socket_edited(node_id: int, socket_index: int, updated_text: String) -> void:
 	socket_value_changed.emit(node_id, socket_index, updated_text)
 
@@ -475,8 +790,20 @@ func _handle_widget_target_toggled(node_id: int) -> void:
 	container_target_toggled.emit(node_id)
 
 
-func _handle_widget_move_requested(node_id: int, direction_offset: int) -> void:
-	block_move_requested.emit(node_id, direction_offset)
+func _handle_widget_socket_item_dropped(
+	drag_payload: Dictionary,
+	target_node_id: int,
+	socket_index: int
+) -> void:
+	socket_drop_requested.emit(drag_payload, target_node_id, socket_index)
+
+
+func _handle_widget_block_selected(node_id: int) -> void:
+	block_selected.emit(node_id)
+
+
+func _handle_widget_duplicate_requested(node_id: int) -> void:
+	block_duplicate_requested.emit(node_id)
 
 
 func _handle_widget_delete_requested(node_id: int) -> void:

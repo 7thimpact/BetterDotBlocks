@@ -1,7 +1,7 @@
 BDBC: True
 # Looks PenguinMod category (43 blocks, exact Looks.txt order) converted to GDScript 4.x, same format as motion_blocks.yaml.
 # One entry per block per node-type category (4 x 43 = 172); entry keys keep the exact block label; multi-statement snippets use | literals.
-# EFFECTS: graphic effects compile to fx_<effect> float properties (the loader declares them, e.g. `var fx_ghost := 0.0`); a rendering
+# EFFECTS: graphic effects compile to fx_<effect> float metadata (get_meta("fx_ghost", 0.0) / set_meta), which needs no declaration; a rendering
 #   hook applies them - ghost -> modulate.a = 1 - v/100, brightness -> modulate.rgb scaling, etc. The dropdown substitutes to the identifier.
 # COSTUMES: each costume = a single-frame animation on a child AnimatedSprite2D ('switch costume to ()' plays it); the costume list is not
 #   queryable in one line, so next/previous costume -> null.
@@ -15,17 +15,17 @@ BDBC: True
 Categories:
   Looks Node2D:
     N2D () (): get_node("../([INPUT,Sprite1])").set_visible(([INPUT,show]))  # wiki: toggles the visibility of a chosen sprite (or self); show -> true, hide -> false
-    N2D () effect: ([INPUT,fx_ghost])  # reporter; effect dropdown -> the fx_<effect> property identifier (see header)
+    N2D () effect: get_meta("([INPUT,fx_ghost])", 0.0)  # reporter; effect dropdown -> the fx_<effect> meta key (see header)
     N2D () of (): (get_node("../([INPUT,Sprite1])")).get_indexed("([INPUT,position:x])")  # reporter; property dropdown -> indexed path (x position -> position:x, y position -> position:y, direction -> rotation_degrees)
     N2D backdrop (): get_node("/root/Stage").get_meta("backdrop", "([INPUT,backdrop1])")  # reporter; the Stage's current backdrop name (meta) - the slot doubles as the menu's backdrop default/fallback
     N2D bubble height: null  # no speech bubbles in Godot
     N2D bubble width: null  # no speech bubbles in Godot
     N2D change size by (): scale += Vector2.ONE * (([INPUT,10]) / 100.0)  # percent; 100 = natural size (no costume reference)
     "N2D change stretch by x: () y: ()": scale += Vector2((([INPUT,10]) / 100.0), (([INPUT,10]) / 100.0))  # stretch treated as independent x/y scale (percent)
-    N2D clear graphic effects: modulate = Color.WHITE  # resets modulate; also set every fx_* effect property back to 0 (see set () effect to ())
-    N2D go () (): z_index = get_node("../([INPUT,Sprite1])").z_index + ([INPUT,in front])  # assumption: layering relative to a sprite; in front -> +1, behind -> -1 on z_index
-    N2D go () () layers: z_index += ([INPUT,forward]) * ([INPUT,1])  # direction substitutes to a multiplier: forward -> 1, backward -> -1
-    N2D go to () layer: ([INPUT,front])  # whole-statement dropdown: front -> z_index = 4096, middle -> z_index = 0, back -> z_index = -4096
+    N2D clear graphic effects: modulate = Color.WHITE  # resets modulate; also set every fx_* effect meta value back to 0 (see set () effect to ())
+    N2D go () (): z_index = get_node("../([INPUT,Sprite1])").z_index + ([INPUT,1])  # assumption: layering relative to a sprite; in front -> +1, behind -> -1 on z_index
+    N2D go () () layers: z_index += ([INPUT,1]) * ([INPUT,1])  # direction substitutes to a multiplier: forward -> 1, backward -> -1
+    N2D go to () layer: ([INPUT,z_index = 4096])  # whole-statement dropdown: front -> z_index = 4096, middle -> z_index = 0, back -> z_index = -4096
     N2D go to layer (): z_index = ([INPUT,1])  # direct z_index assignment
     N2D hide: hide()  # CanvasItem and Node3D both provide hide()
     N2D hide (): get_node("../([INPUT,Sprite1])").hide()  # hides a sibling sprite (see header)
@@ -35,14 +35,14 @@ Categories:
     N2D next costume: null  # needs the costume list; closest alternative: step the child AnimatedSprite2D's animation index (SpriteFrames has no one-line next)
     N2D previous backdrop: null  # same limitation as next backdrop (no backdrop list in one line)
     N2D previous costume: null  # same limitation as next costume (no costume list in one line)
-    N2D say (): DisplayServer.tts_speak(PackedStringArray(["([INPUT,Hello!])"]), PackedStringArray())  # no speech bubbles; closest: audible speech via Godot TTS - for a visual bubble drive a Label child instead
+    N2D say (): BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hello!])")  # no speech bubbles; closest: audible speech via Godot TTS - for a visual bubble drive a Label child instead
     N2D say () for () seconds: |  # speaks, waits, then stops TTS (mirrors the bubble timing)
-      DisplayServer.tts_speak(PackedStringArray(["([INPUT,Hello!])"]), PackedStringArray())
+      BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hello!])")
       await get_tree().create_timer(([INPUT,1])).timeout
-      DisplayServer.tts_stop()
+      BetterDotBlocksSpeechLibrary.stop_speaking()
     N2D Set font to () with font size (): null  # speech-bubble styling; no bubbles in Godot (a Label child's theme font would be the closest)
     N2D set () color to (): null  # speech-bubble border/fill/text color (per the wiki); no bubbles in Godot
-    N2D set () effect to (): ([INPUT,fx_ghost]) = ([INPUT,25])  # effect dropdown substitutes to the fx_<effect> property identifier; a rendering hook applies it (ghost -> modulate.a = 1 - v/100)
+    N2D set () effect to (): set_meta("([INPUT,fx_ghost])", ([INPUT,25]))  # effect dropdown substitutes to the fx_<effect> meta key; a rendering hook applies it (ghost -> modulate.a = 1 - v/100)
     N2D set size to ()%: scale = Vector2.ONE * (([INPUT,100]) / 100.0)  # uniform scale, 100 % = scale 1.0
     "N2D set stretch to x: () y: ()": scale = Vector2((([INPUT,100]) / 100.0), (([INPUT,100]) / 100.0))  # stretch treated as independent x/y scale (percent)
     N2D set text bubble () to (): null  # no text bubbles in Godot (closest: a Label/RichTextLabel child)
@@ -50,15 +50,15 @@ Categories:
     N2D show: show()  # CanvasItem and Node3D both provide show()
     N2D show (): get_node("../([INPUT,Sprite1])").show()  # shows a sibling sprite (see header)
     N2D size: scale.x * 100.0  # reporter; assumes uniform scale (Scratch 100 = natural costume size)
-    N2D stop speaking: DisplayServer.tts_stop()  # stops all Godot TTS output
+    N2D stop speaking: BetterDotBlocksSpeechLibrary.stop_speaking()  # stops all Godot TTS output
     N2D switch backdrop to (): get_node("/root/Stage").set_meta("backdrop", "([INPUT,backdrop1])")  # the Stage hook applies the backdrop named in meta 'backdrop'
     N2D switch backdrop to () and wait: get_node("/root/Stage").set_meta("backdrop", "([INPUT,backdrop1])")  # same as switch backdrop; for the wait, also await the Stage hook's backdrop_changed signal
     N2D switch costume to (): get_node("AnimatedSprite2D").play("([INPUT,costume1])")  # each costume = a single-frame animation on the child AnimatedSprite2D
-    N2D think (): DisplayServer.tts_speak(PackedStringArray(["([INPUT,Hmm...])"]), PackedStringArray())  # same TTS as say (no thought bubble in Godot)
+    N2D think (): BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hmm...])")  # same TTS as say (no thought bubble in Godot)
     N2D think () for () seconds: |  # speaks, waits, then stops TTS
-      DisplayServer.tts_speak(PackedStringArray(["([INPUT,Hmm...])"]), PackedStringArray())
+      BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hmm...])")
       await get_tree().create_timer(([INPUT,1])).timeout
-      DisplayServer.tts_stop()
+      BetterDotBlocksSpeechLibrary.stop_speaking()
     N2D tint color: modulate.to_html(false)  # reporter; RGB hex string of the modulate tint
     N2D visible?: is_visible()  # reporter (bool); this node's visibility
     N2D x stretch: scale.x * 100.0  # reporter; stretch treated as percent scale
@@ -66,17 +66,17 @@ Categories:
 
   Looks CharacterBody2D:
     CB2D () (): get_node("../([INPUT,Sprite1])").set_visible(([INPUT,show]))  # wiki: toggles the visibility of a chosen sprite (or self); show -> true, hide -> false
-    CB2D () effect: ([INPUT,fx_ghost])  # reporter; effect dropdown -> the fx_<effect> property identifier (see header)
+    CB2D () effect: get_meta("([INPUT,fx_ghost])", 0.0)  # reporter; effect dropdown -> the fx_<effect> meta key (see header)
     CB2D () of (): (get_node("../([INPUT,Sprite1])")).get_indexed("([INPUT,position:x])")  # reporter; property dropdown -> indexed path (x position -> position:x, y position -> position:y, direction -> rotation_degrees)
     CB2D backdrop (): get_node("/root/Stage").get_meta("backdrop", "([INPUT,backdrop1])")  # reporter; the Stage's current backdrop name (meta) - the slot doubles as the menu's backdrop default/fallback
     CB2D bubble height: null  # no speech bubbles in Godot
     CB2D bubble width: null  # no speech bubbles in Godot
     CB2D change size by (): scale += Vector2.ONE * (([INPUT,10]) / 100.0)  # percent; 100 = natural size (no costume reference)
     "CB2D change stretch by x: () y: ()": scale += Vector2((([INPUT,10]) / 100.0), (([INPUT,10]) / 100.0))  # stretch treated as independent x/y scale (percent)
-    CB2D clear graphic effects: modulate = Color.WHITE  # resets modulate; also set every fx_* effect property back to 0 (see set () effect to ())
-    CB2D go () (): z_index = get_node("../([INPUT,Sprite1])").z_index + ([INPUT,in front])  # assumption: layering relative to a sprite; in front -> +1, behind -> -1 on z_index
-    CB2D go () () layers: z_index += ([INPUT,forward]) * ([INPUT,1])  # direction substitutes to a multiplier: forward -> 1, backward -> -1
-    CB2D go to () layer: ([INPUT,front])  # whole-statement dropdown: front -> z_index = 4096, middle -> z_index = 0, back -> z_index = -4096
+    CB2D clear graphic effects: modulate = Color.WHITE  # resets modulate; also set every fx_* effect meta value back to 0 (see set () effect to ())
+    CB2D go () (): z_index = get_node("../([INPUT,Sprite1])").z_index + ([INPUT,1])  # assumption: layering relative to a sprite; in front -> +1, behind -> -1 on z_index
+    CB2D go () () layers: z_index += ([INPUT,1]) * ([INPUT,1])  # direction substitutes to a multiplier: forward -> 1, backward -> -1
+    CB2D go to () layer: ([INPUT,z_index = 4096])  # whole-statement dropdown: front -> z_index = 4096, middle -> z_index = 0, back -> z_index = -4096
     CB2D go to layer (): z_index = ([INPUT,1])  # direct z_index assignment
     CB2D hide: hide()  # CanvasItem and Node3D both provide hide()
     CB2D hide (): get_node("../([INPUT,Sprite1])").hide()  # hides a sibling sprite (see header)
@@ -86,14 +86,14 @@ Categories:
     CB2D next costume: null  # needs the costume list; closest alternative: step the child AnimatedSprite2D's animation index (SpriteFrames has no one-line next)
     CB2D previous backdrop: null  # same limitation as next backdrop (no backdrop list in one line)
     CB2D previous costume: null  # same limitation as next costume (no costume list in one line)
-    CB2D say (): DisplayServer.tts_speak(PackedStringArray(["([INPUT,Hello!])"]), PackedStringArray())  # no speech bubbles; closest: audible speech via Godot TTS - for a visual bubble drive a Label child instead
+    CB2D say (): BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hello!])")  # no speech bubbles; closest: audible speech via Godot TTS - for a visual bubble drive a Label child instead
     CB2D say () for () seconds: |  # speaks, waits, then stops TTS (mirrors the bubble timing)
-      DisplayServer.tts_speak(PackedStringArray(["([INPUT,Hello!])"]), PackedStringArray())
+      BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hello!])")
       await get_tree().create_timer(([INPUT,1])).timeout
-      DisplayServer.tts_stop()
+      BetterDotBlocksSpeechLibrary.stop_speaking()
     CB2D Set font to () with font size (): null  # speech-bubble styling; no bubbles in Godot (a Label child's theme font would be the closest)
     CB2D set () color to (): null  # speech-bubble border/fill/text color (per the wiki); no bubbles in Godot
-    CB2D set () effect to (): ([INPUT,fx_ghost]) = ([INPUT,25])  # effect dropdown substitutes to the fx_<effect> property identifier; a rendering hook applies it (ghost -> modulate.a = 1 - v/100)
+    CB2D set () effect to (): set_meta("([INPUT,fx_ghost])", ([INPUT,25]))  # effect dropdown substitutes to the fx_<effect> meta key; a rendering hook applies it (ghost -> modulate.a = 1 - v/100)
     CB2D set size to ()%: scale = Vector2.ONE * (([INPUT,100]) / 100.0)  # uniform scale, 100 % = scale 1.0
     "CB2D set stretch to x: () y: ()": scale = Vector2((([INPUT,100]) / 100.0), (([INPUT,100]) / 100.0))  # stretch treated as independent x/y scale (percent)
     CB2D set text bubble () to (): null  # no text bubbles in Godot (closest: a Label/RichTextLabel child)
@@ -101,15 +101,15 @@ Categories:
     CB2D show: show()  # CanvasItem and Node3D both provide show()
     CB2D show (): get_node("../([INPUT,Sprite1])").show()  # shows a sibling sprite (see header)
     CB2D size: scale.x * 100.0  # reporter; assumes uniform scale (Scratch 100 = natural costume size)
-    CB2D stop speaking: DisplayServer.tts_stop()  # stops all Godot TTS output
+    CB2D stop speaking: BetterDotBlocksSpeechLibrary.stop_speaking()  # stops all Godot TTS output
     CB2D switch backdrop to (): get_node("/root/Stage").set_meta("backdrop", "([INPUT,backdrop1])")  # the Stage hook applies the backdrop named in meta 'backdrop'
     CB2D switch backdrop to () and wait: get_node("/root/Stage").set_meta("backdrop", "([INPUT,backdrop1])")  # same as switch backdrop; for the wait, also await the Stage hook's backdrop_changed signal
     CB2D switch costume to (): get_node("AnimatedSprite2D").play("([INPUT,costume1])")  # each costume = a single-frame animation on the child AnimatedSprite2D
-    CB2D think (): DisplayServer.tts_speak(PackedStringArray(["([INPUT,Hmm...])"]), PackedStringArray())  # same TTS as say (no thought bubble in Godot)
+    CB2D think (): BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hmm...])")  # same TTS as say (no thought bubble in Godot)
     CB2D think () for () seconds: |  # speaks, waits, then stops TTS
-      DisplayServer.tts_speak(PackedStringArray(["([INPUT,Hmm...])"]), PackedStringArray())
+      BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hmm...])")
       await get_tree().create_timer(([INPUT,1])).timeout
-      DisplayServer.tts_stop()
+      BetterDotBlocksSpeechLibrary.stop_speaking()
     CB2D tint color: modulate.to_html(false)  # reporter; RGB hex string of the modulate tint
     CB2D visible?: is_visible()  # reporter (bool); this node's visibility
     CB2D x stretch: scale.x * 100.0  # reporter; stretch treated as percent scale
@@ -117,7 +117,7 @@ Categories:
 
   Looks Node3D:
     N3D () (): get_node("../([INPUT,Sprite1])").set_visible(([INPUT,show]))  # wiki: toggles the visibility of a chosen sprite (or self); show -> true, hide -> false
-    N3D () effect: ([INPUT,fx_ghost])  # reporter; effect dropdown -> the fx_<effect> property identifier (see header)
+    N3D () effect: get_meta("([INPUT,fx_ghost])", 0.0)  # reporter; effect dropdown -> the fx_<effect> meta key (see header)
     N3D () of (): (get_node("../([INPUT,Sprite1])")).get_indexed("([INPUT,position:x])")  # reporter; property dropdown -> indexed path (x position -> position:x, y position -> position:y, direction -> rotation_degrees)
     N3D backdrop (): get_node("/root/Stage").get_meta("backdrop", "([INPUT,backdrop1])")  # reporter; the Stage's current backdrop name (meta) - the slot doubles as the menu's backdrop default/fallback
     N3D bubble height: null  # no speech bubbles in Godot
@@ -137,14 +137,14 @@ Categories:
     N3D next costume: null  # needs the costume list; closest alternative: step the child AnimatedSprite2D's animation index (SpriteFrames has no one-line next)
     N3D previous backdrop: null  # same limitation as next backdrop (no backdrop list in one line)
     N3D previous costume: null  # same limitation as next costume (no costume list in one line)
-    N3D say (): DisplayServer.tts_speak(PackedStringArray(["([INPUT,Hello!])"]), PackedStringArray())  # no speech bubbles; closest: audible speech via Godot TTS - for a visual bubble drive a Label child instead
+    N3D say (): BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hello!])")  # no speech bubbles; closest: audible speech via Godot TTS - for a visual bubble drive a Label child instead
     N3D say () for () seconds: |  # speaks, waits, then stops TTS (mirrors the bubble timing)
-      DisplayServer.tts_speak(PackedStringArray(["([INPUT,Hello!])"]), PackedStringArray())
+      BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hello!])")
       await get_tree().create_timer(([INPUT,1])).timeout
-      DisplayServer.tts_stop()
+      BetterDotBlocksSpeechLibrary.stop_speaking()
     N3D Set font to () with font size (): null  # speech-bubble styling; no bubbles in Godot (a Label child's theme font would be the closest)
     N3D set () color to (): null  # speech-bubble border/fill/text color (per the wiki); no bubbles in Godot
-    N3D set () effect to (): ([INPUT,fx_ghost]) = ([INPUT,25])  # effect dropdown substitutes to the fx_<effect> property identifier; a rendering hook applies it (ghost -> modulate.a = 1 - v/100)
+    N3D set () effect to (): set_meta("([INPUT,fx_ghost])", ([INPUT,25]))  # effect dropdown substitutes to the fx_<effect> meta key; a rendering hook applies it (ghost -> modulate.a = 1 - v/100)
     N3D set size to ()%: scale = Vector3.ONE * (([INPUT,100]) / 100.0)  # uniform scale, 100 % = scale 1.0 (closest)
     "N3D set stretch to x: () y: ()": null  # stretch is a 2D sprite concept; closest alternative: non-uniform scale
     N3D set text bubble () to (): null  # no text bubbles in Godot (closest: a Label/RichTextLabel child)
@@ -152,15 +152,15 @@ Categories:
     N3D show: show()  # CanvasItem and Node3D both provide show()
     N3D show (): get_node("../([INPUT,Sprite1])").show()  # shows a sibling sprite (see header)
     N3D size: scale.x * 100.0  # reporter; assumes uniform scale (Scratch 100 = natural costume size)
-    N3D stop speaking: DisplayServer.tts_stop()  # stops all Godot TTS output
+    N3D stop speaking: BetterDotBlocksSpeechLibrary.stop_speaking()  # stops all Godot TTS output
     N3D switch backdrop to (): null  # no stage background in 3D; closest alternative: WorldEnvironment sky swap
     N3D switch backdrop to () and wait: null  # no stage background in 3D
     N3D switch costume to (): null  # no 2D costumes in 3D; closest alternative: swap the mesh / albedo texture
-    N3D think (): DisplayServer.tts_speak(PackedStringArray(["([INPUT,Hmm...])"]), PackedStringArray())  # same TTS as say (no thought bubble in Godot)
+    N3D think (): BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hmm...])")  # same TTS as say (no thought bubble in Godot)
     N3D think () for () seconds: |  # speaks, waits, then stops TTS
-      DisplayServer.tts_speak(PackedStringArray(["([INPUT,Hmm...])"]), PackedStringArray())
+      BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hmm...])")
       await get_tree().create_timer(([INPUT,1])).timeout
-      DisplayServer.tts_stop()
+      BetterDotBlocksSpeechLibrary.stop_speaking()
     N3D tint color: null  # no canvas tint in 3D
     N3D visible?: is_visible()  # reporter (bool); this node's visibility
     N3D x stretch: null  # no 2D stretch in 3D
@@ -168,7 +168,7 @@ Categories:
 
   Looks CharacterBody3D:
     CB3D () (): get_node("../([INPUT,Sprite1])").set_visible(([INPUT,show]))  # wiki: toggles the visibility of a chosen sprite (or self); show -> true, hide -> false
-    CB3D () effect: ([INPUT,fx_ghost])  # reporter; effect dropdown -> the fx_<effect> property identifier (see header)
+    CB3D () effect: get_meta("([INPUT,fx_ghost])", 0.0)  # reporter; effect dropdown -> the fx_<effect> meta key (see header)
     CB3D () of (): (get_node("../([INPUT,Sprite1])")).get_indexed("([INPUT,position:x])")  # reporter; property dropdown -> indexed path (x position -> position:x, y position -> position:y, direction -> rotation_degrees)
     CB3D backdrop (): get_node("/root/Stage").get_meta("backdrop", "([INPUT,backdrop1])")  # reporter; the Stage's current backdrop name (meta) - the slot doubles as the menu's backdrop default/fallback
     CB3D bubble height: null  # no speech bubbles in Godot
@@ -188,14 +188,14 @@ Categories:
     CB3D next costume: null  # needs the costume list; closest alternative: step the child AnimatedSprite2D's animation index (SpriteFrames has no one-line next)
     CB3D previous backdrop: null  # same limitation as next backdrop (no backdrop list in one line)
     CB3D previous costume: null  # same limitation as next costume (no costume list in one line)
-    CB3D say (): DisplayServer.tts_speak(PackedStringArray(["([INPUT,Hello!])"]), PackedStringArray())  # no speech bubbles; closest: audible speech via Godot TTS - for a visual bubble drive a Label child instead
+    CB3D say (): BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hello!])")  # no speech bubbles; closest: audible speech via Godot TTS - for a visual bubble drive a Label child instead
     CB3D say () for () seconds: |  # speaks, waits, then stops TTS (mirrors the bubble timing)
-      DisplayServer.tts_speak(PackedStringArray(["([INPUT,Hello!])"]), PackedStringArray())
+      BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hello!])")
       await get_tree().create_timer(([INPUT,1])).timeout
-      DisplayServer.tts_stop()
+      BetterDotBlocksSpeechLibrary.stop_speaking()
     CB3D Set font to () with font size (): null  # speech-bubble styling; no bubbles in Godot (a Label child's theme font would be the closest)
     CB3D set () color to (): null  # speech-bubble border/fill/text color (per the wiki); no bubbles in Godot
-    CB3D set () effect to (): ([INPUT,fx_ghost]) = ([INPUT,25])  # effect dropdown substitutes to the fx_<effect> property identifier; a rendering hook applies it (ghost -> modulate.a = 1 - v/100)
+    CB3D set () effect to (): set_meta("([INPUT,fx_ghost])", ([INPUT,25]))  # effect dropdown substitutes to the fx_<effect> meta key; a rendering hook applies it (ghost -> modulate.a = 1 - v/100)
     CB3D set size to ()%: scale = Vector3.ONE * (([INPUT,100]) / 100.0)  # uniform scale, 100 % = scale 1.0 (closest)
     "CB3D set stretch to x: () y: ()": null  # stretch is a 2D sprite concept; closest alternative: non-uniform scale
     CB3D set text bubble () to (): null  # no text bubbles in Godot (closest: a Label/RichTextLabel child)
@@ -203,15 +203,15 @@ Categories:
     CB3D show: show()  # CanvasItem and Node3D both provide show()
     CB3D show (): get_node("../([INPUT,Sprite1])").show()  # shows a sibling sprite (see header)
     CB3D size: scale.x * 100.0  # reporter; assumes uniform scale (Scratch 100 = natural costume size)
-    CB3D stop speaking: DisplayServer.tts_stop()  # stops all Godot TTS output
+    CB3D stop speaking: BetterDotBlocksSpeechLibrary.stop_speaking()  # stops all Godot TTS output
     CB3D switch backdrop to (): null  # no stage background in 3D; closest alternative: WorldEnvironment sky swap
     CB3D switch backdrop to () and wait: null  # no stage background in 3D
     CB3D switch costume to (): null  # no 2D costumes in 3D; closest alternative: swap the mesh / albedo texture
-    CB3D think (): DisplayServer.tts_speak(PackedStringArray(["([INPUT,Hmm...])"]), PackedStringArray())  # same TTS as say (no thought bubble in Godot)
+    CB3D think (): BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hmm...])")  # same TTS as say (no thought bubble in Godot)
     CB3D think () for () seconds: |  # speaks, waits, then stops TTS
-      DisplayServer.tts_speak(PackedStringArray(["([INPUT,Hmm...])"]), PackedStringArray())
+      BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hmm...])")
       await get_tree().create_timer(([INPUT,1])).timeout
-      DisplayServer.tts_stop()
+      BetterDotBlocksSpeechLibrary.stop_speaking()
     CB3D tint color: null  # no canvas tint in 3D
     CB3D visible?: is_visible()  # reporter (bool); this node's visibility
     CB3D x stretch: null  # no 2D stretch in 3D

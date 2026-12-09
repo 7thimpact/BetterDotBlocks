@@ -535,7 +535,8 @@ static func _determine_single_line_shape_kind(
 		return BetterDotBlocksTemplate.ShapeKind.COMPOUND_INDENT
 	if category_display_title.strip_edges().to_lower().begins_with("operators"):
 		return BetterDotBlocksTemplate.ShapeKind.VALUE_EXPRESSION
-	if inline_comment.to_lower().contains("reporter"):
+	# Only a leading "reporter" marks a value block; comments may mention other reporters in passing.
+	if inline_comment.strip_edges().to_lower().begins_with("reporter"):
 		return BetterDotBlocksTemplate.ShapeKind.VALUE_EXPRESSION
 	if display_key.strip_edges().ends_with("?"):
 		return BetterDotBlocksTemplate.ShapeKind.VALUE_EXPRESSION

@@ -63,8 +63,11 @@ const DROP_ZONE_HINT_BACKGROUND_COLOR: Color = Color(1.0, 1.0, 1.0, 0.55)
 
 # Window-adjusted viewport and palette proportions (Issue #5)
 const PALETTE_DEFAULT_WIDTH_PIXELS: int = 260
-const PALETTE_MINIMUM_WIDTH_PIXELS: int = 210
+const PALETTE_MINIMUM_WIDTH_PIXELS: int = 220
+const PALETTE_MAXIMUM_WIDTH_PIXELS: int = 340
 const PALETTE_WIDTH_WINDOW_FRACTION: float = 0.23
+## In narrow Script tabs the canvas keeps priority, even below the scaled minimum palette width.
+const PALETTE_MAXIMUM_WINDOW_FRACTION: float = 0.4
 const CATEGORY_GRID_COLUMN_COUNT: int = 2
 const CATEGORY_CELL_HEIGHT_PIXELS: int = 28
 const CATEGORY_COLOR_BAR_WIDTH_PIXELS: int = 9
@@ -76,6 +79,7 @@ const GUTTER_MINIMUM_WIDTH_PIXELS: int = 44
 const CANVAS_PADDING_PIXELS: int = 12
 const PALETTE_DRAWER_PADDING_PIXELS: int = 8
 const BLOCK_STACK_SPACING_PIXELS: int = 1
+const BLANK_LINE_HEIGHT_PIXELS: float = 10.0
 const PALETTE_BLOCK_SPACING_PIXELS: int = 6
 
 const BEVEL_CLIP_PIXELS: float = 3.0
@@ -85,12 +89,12 @@ const PUZZLE_TAB_HEIGHT_PIXELS: float = 4.0
 const PUZZLE_TAB_SLANT_PIXELS: float = 2.2
 
 const INDENT_SPINE_WIDTH_PIXELS: float = 18.0
-const INDENT_TONGUE_HEIGHT_PIXELS: float = 14.0
+const INDENT_TONGUE_HEIGHT_PIXELS: float = 9.0
 const INDENT_MINIMUM_BODY_HEIGHT_PIXELS: float = 22.0
 const INDENT_MINIMUM_TONGUE_WIDTH_PIXELS: float = 96.0
 
 const BLOCK_HORIZONTAL_PADDING_PIXELS: int = 6
-const BLOCK_VERTICAL_PADDING_PIXELS: int = 3
+const BLOCK_VERTICAL_PADDING_PIXELS: int = 2
 const BLOCK_ELEMENT_GAP_PIXELS: int = 1
 const BLOCK_OUTLINE_WIDTH_PIXELS: float = 1.2
 const BLOCK_BORDER_DARKEN_FRACTION: float = 0.36
@@ -107,8 +111,8 @@ const MAX_DROP_DISTANCE_PIXELS: float = 90.0
 const DROP_HIGHLIGHT_THICKNESS_PIXELS: float = 4.0
 
 const CODE_FONT_SIZE_PIXELS: int = 14
-const CATEGORY_FONT_SIZE_PIXELS: int = 12
-const ACTION_BUTTON_FONT_SIZE_PIXELS: int = 11
+const CATEGORY_FONT_SIZE_PIXELS: int = 13
+const ACTION_BUTTON_FONT_SIZE_PIXELS: int = 12
 
 
 static func scale_pixels(base_pixels: float, scale_fraction: float) -> float:
@@ -117,6 +121,40 @@ static func scale_pixels(base_pixels: float, scale_fraction: float) -> float:
 
 static func scale_integer_pixels(base_pixels: int, scale_fraction: float) -> int:
 	return maxi(1, int(roundf(float(base_pixels) * maxf(0.5, scale_fraction))))
+
+
+static func compute_palette_width_pixels(
+	workspace_width_pixels: float,
+	scale_fraction: float
+) -> float:
+	var narrowest_width_pixels: float = compute_palette_minimum_width_pixels(
+		workspace_width_pixels,
+		scale_fraction
+	)
+	if workspace_width_pixels <= 0.0:
+		return narrowest_width_pixels
+	var widest_width_pixels: float = minf(
+		scale_pixels(float(PALETTE_MAXIMUM_WIDTH_PIXELS), scale_fraction),
+		workspace_width_pixels * PALETTE_MAXIMUM_WINDOW_FRACTION
+	)
+	return clampf(
+		workspace_width_pixels * PALETTE_WIDTH_WINDOW_FRACTION,
+		narrowest_width_pixels,
+		maxf(narrowest_width_pixels, widest_width_pixels)
+	)
+
+
+static func compute_palette_minimum_width_pixels(
+	workspace_width_pixels: float,
+	scale_fraction: float
+) -> float:
+	var scaled_minimum_pixels: float = scale_pixels(
+		float(PALETTE_MINIMUM_WIDTH_PIXELS),
+		scale_fraction
+	)
+	if workspace_width_pixels <= 0.0:
+		return scaled_minimum_pixels
+	return minf(scaled_minimum_pixels, workspace_width_pixels * PALETTE_MAXIMUM_WINDOW_FRACTION)
 
 
 static func resolve_canvas_surface_color(is_dark_theme: bool) -> Color:

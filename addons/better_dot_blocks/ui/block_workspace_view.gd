@@ -5,6 +5,14 @@ extends HSplitContainer
 
 signal blocks_modified()
 
+const FALLBACK_INTERFACE_SCALE_FRACTION: float = 1.0
+
+
+class TemplateInsertionSlot extends RefCounted:
+	var container_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
+	var insertion_index: int = BetterDotBlocksTreeEditor.APPEND_AT_END_INDEX
+	var can_redirect_to_selected_container: bool = true
+
 
 class WorkspaceChildControls extends RefCounted:
 	var palette_column: VBoxContainer = null
@@ -18,13 +26,21 @@ var _tree_editor: BetterDotBlocksTreeEditor = BetterDotBlocksTreeEditor.new()
 ## Nullable until initialize_workspace binds the plugin's shared workspace state and catalog.
 var _workspace_state: BetterDotBlocksWorkspaceState = null
 var _palette_catalog: BetterDotBlocksPaletteCatalog = null
+## Once the user drags the divider, window resizes stop overriding their chosen palette width.
+var _has_user_resized_palette: bool = false
 
 
 func _init() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split_offset = BetterDotBlocksPaletteTheme.PALETTE_DEFAULT_WIDTH_PIXELS
+	dragged.connect(_handle_divider_dragged)
 	_build_split_columns()
+
+
+func _notification(what_notification: int) -> void:
+	if what_notification == NOTIFICATION_RESIZED:
+		_update_palette_split()
 
 
 func initialize_workspace(
@@ -52,31 +68,69 @@ func apply_theme_and_scale() -> void:
 	if _workspace_state == null:
 		return
 	var is_dark_theme: bool = _workspace_state.mode.is_dark_theme
-	var scale_fraction: float = _workspace_state.compute_effective_scale_fraction()
+	var interface_scale_fraction: float = _workspace_state.compute_interface_scale_fraction()
+	var canvas_scale_fraction: float = _workspace_state.compute_effective_scale_fraction()
 	if _controls.category_header != null:
-		_controls.category_header.apply_visual_theme(is_dark_theme, scale_fraction)
+		_controls.category_header.apply_visual_theme(is_dark_theme, interface_scale_fraction)
 	if _controls.palette_drawer != null:
-		_controls.palette_drawer.apply_visual_theme(is_dark_theme, scale_fraction)
+		_controls.palette_drawer.apply_visual_theme(is_dark_theme, interface_scale_fraction)
 	if _controls.canvas_panel != null:
-		_controls.canvas_panel.apply_visual_theme(is_dark_theme, scale_fraction)
-	var palette_column: VBoxContainer = _controls.palette_column
-	palette_column.custom_minimum_size.x = get_palette_column_width_pixels()
+		var canvas_panel: BetterDotBlocksCanvasPanel = _controls.canvas_panel
+		canvas_panel.apply_toolbar_scale(interface_scale_fraction)
+		canvas_panel.apply_visual_theme(is_dark_theme, canvas_scale_fraction)
+		canvas_panel.set_zoom_display(_workspace_state.mode.zoom_fraction)
+	_update_palette_split()
 
 
 func get_palette_column_width_pixels() -> float:
-	var scale_fraction: float = 1.0
-	if _workspace_state != null:
-		scale_fraction = _workspace_state.compute_effective_scale_fraction()
-	return BetterDotBlocksPaletteTheme.scale_pixels(
-		float(BetterDotBlocksPaletteTheme.PALETTE_MINIMUM_WIDTH_PIXELS),
-		scale_fraction
+	var palette_column: VBoxContainer = _controls.palette_column
+	if palette_column != null and palette_column.size.x > 1.0:
+		return palette_column.size.x
+	return BetterDotBlocksPaletteTheme.compute_palette_width_pixels(
+		size.x,
+		_resolve_interface_scale_fraction()
 	)
+
+
+func _update_palette_split() -> void:
+	var palette_column: VBoxContainer = _controls.palette_column
+	if palette_column == null:
+		return
+	var interface_scale_fraction: float = _resolve_interface_scale_fraction()
+	palette_column.custom_minimum_size.x = (
+		BetterDotBlocksPaletteTheme.compute_palette_minimum_width_pixels(
+			size.x,
+			interface_scale_fraction
+		)
+	)
+	if _has_user_resized_palette or size.x <= 0.0:
+		return
+	split_offset = roundi(
+		BetterDotBlocksPaletteTheme.compute_palette_width_pixels(size.x, interface_scale_fraction)
+	)
+
+
+func _resolve_interface_scale_fraction() -> float:
+	if _workspace_state == null:
+		return FALLBACK_INTERFACE_SCALE_FRACTION
+	return _workspace_state.compute_interface_scale_fraction()
+
+
+func _handle_divider_dragged(_offset_pixels: int) -> void:
+	_has_user_resized_palette = true
 
 
 func _handle_zoom_step_requested(step_count: int) -> void:
 	if _workspace_state == null:
 		return
 	if _workspace_state.step_zoom_by_steps(step_count):
+		apply_theme_and_scale()
+
+
+func _handle_zoom_reset_requested() -> void:
+	if _workspace_state == null:
+		return
+	if _workspace_state.set_zoom_fraction(BetterDotBlocksWorkspaceState.DEFAULT_ZOOM_FRACTION):
 		apply_theme_and_scale()
 
 
@@ -127,8 +181,9 @@ func refresh_document_view() -> void:
 	_clear_missing_selected_container()
 	var root_blocks: Array[BetterDotBlocksNode] = _workspace_state.document.root_blocks
 	var selected_container_id: int = _workspace_state.document.selected_container_node_id
+	var selected_node_id: int = _workspace_state.document.selected_node_id
 	var canvas_panel: BetterDotBlocksCanvasPanel = _controls.canvas_panel
-	canvas_panel.render_document_blocks(root_blocks, selected_container_id)
+	canvas_panel.render_document_blocks(root_blocks, selected_container_id, selected_node_id)
 
 
 func get_category_header() -> BetterDotBlocksCategoryHeader:
@@ -194,8 +249,11 @@ func _build_split_columns() -> void:
 	palette_column.add_child(category_header)
 	_controls.category_header = category_header
 
+	category_header.canvas_block_trashed.connect(_handle_block_delete_requested)
+
 	var palette_drawer: BetterDotBlocksPaletteDrawer = BetterDotBlocksPaletteDrawer.new()
 	palette_drawer.template_activated.connect(_handle_palette_template_activated)
+	palette_drawer.canvas_block_trashed.connect(_handle_block_delete_requested)
 	palette_column.add_child(palette_drawer)
 	_controls.palette_drawer = palette_drawer
 
@@ -207,12 +265,16 @@ func _build_split_columns() -> void:
 func _create_canvas_panel() -> BetterDotBlocksCanvasPanel:
 	var canvas_panel: BetterDotBlocksCanvasPanel = BetterDotBlocksCanvasPanel.new()
 	canvas_panel.template_dropped.connect(_handle_canvas_template_dropped)
+	canvas_panel.block_relocation_requested.connect(_handle_block_relocation_requested)
+	canvas_panel.socket_drop_requested.connect(_handle_socket_drop_requested)
 	canvas_panel.socket_value_changed.connect(_handle_socket_value_changed)
 	canvas_panel.container_target_toggled.connect(_handle_container_target_toggled)
 	canvas_panel.target_reset_requested.connect(_handle_target_reset_requested)
-	canvas_panel.block_move_requested.connect(_handle_block_move_requested)
+	canvas_panel.block_selected.connect(_handle_block_selected)
+	canvas_panel.block_duplicate_requested.connect(_handle_block_duplicate_requested)
 	canvas_panel.block_delete_requested.connect(_handle_block_delete_requested)
 	canvas_panel.zoom_step_requested.connect(_handle_zoom_step_requested)
+	canvas_panel.zoom_reset_requested.connect(_handle_zoom_reset_requested)
 	return canvas_panel
 
 
@@ -233,23 +295,24 @@ func _handle_category_selected(category_id: String) -> void:
 
 
 func _handle_palette_template_activated(template_id: String) -> void:
-	_insert_template_by_id(
-		template_id,
-		BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
-	)
+	var click_slot: TemplateInsertionSlot = TemplateInsertionSlot.new()
+	click_slot.can_redirect_to_selected_container = true
+	_insert_template_by_id(template_id, click_slot)
 
 
 func _handle_canvas_template_dropped(
 	template_id: String,
-	target_container_node_id: int
+	target_container_node_id: int,
+	insertion_index: int
 ) -> void:
-	_insert_template_by_id(template_id, target_container_node_id)
+	var drop_slot: TemplateInsertionSlot = TemplateInsertionSlot.new()
+	drop_slot.container_node_id = target_container_node_id
+	drop_slot.insertion_index = insertion_index
+	drop_slot.can_redirect_to_selected_container = false
+	_insert_template_by_id(template_id, drop_slot)
 
 
-func _insert_template_by_id(
-	template_id: String,
-	target_container_node_id: int
-) -> void:
+func _insert_template_by_id(template_id: String, insertion_slot: TemplateInsertionSlot) -> void:
 	if _workspace_state == null or _palette_catalog == null:
 		return
 	var selected_template: BetterDotBlocksTemplate = _palette_catalog.find_template_by_id(
@@ -257,13 +320,83 @@ func _insert_template_by_id(
 	)
 	if selected_template == null:
 		return
-	var inserted_node: BetterDotBlocksNode = _tree_editor.insert_template_into_workspace(
+	# The catalog is passed so YAML multi-line expansions and companion else blocks materialize.
+	var inserted_nodes: Array[BetterDotBlocksNode] = _tree_editor.insert_template_at_position(
 		_workspace_state,
 		selected_template,
-		target_container_node_id
+		insertion_slot.container_node_id,
+		insertion_slot.insertion_index,
+		_palette_catalog,
+		insertion_slot.can_redirect_to_selected_container
 	)
-	if inserted_node == null:
+	if inserted_nodes.is_empty():
 		return
+	_commit_block_change()
+
+
+func _handle_block_relocation_requested(
+	node_id: int,
+	target_container_node_id: int,
+	insertion_index: int
+) -> void:
+	if _workspace_state == null:
+		return
+	var has_relocated_block: bool = _tree_editor.relocate_existing_node(
+		_workspace_state,
+		node_id,
+		target_container_node_id,
+		insertion_index
+	)
+	if has_relocated_block:
+		_commit_block_change()
+
+
+func _handle_socket_drop_requested(
+	drag_payload: Dictionary,
+	target_node_id: int,
+	socket_index: int
+) -> void:
+	if _workspace_state == null or _palette_catalog == null:
+		return
+	var has_filled_socket: bool = false
+	if BetterDotBlocksBlockWidget.is_palette_template_drag_data(drag_payload):
+		var template_id: String = BetterDotBlocksBlockWidget.extract_dragged_template_id(drag_payload)
+		has_filled_socket = _tree_editor.drop_template_into_socket(
+			_workspace_state,
+			_palette_catalog.find_template_by_id(template_id),
+			target_node_id,
+			socket_index
+		)
+	if BetterDotBlocksBlockWidget.is_canvas_block_drag_data(drag_payload):
+		has_filled_socket = _tree_editor.drop_existing_node_into_socket(
+			_workspace_state,
+			BetterDotBlocksBlockWidget.extract_dragged_node_id(drag_payload),
+			target_node_id,
+			socket_index
+		)
+	if has_filled_socket:
+		_commit_block_change()
+
+
+func _handle_block_selected(node_id: int) -> void:
+	if _workspace_state == null or _controls.canvas_panel == null:
+		return
+	_workspace_state.document.selected_node_id = node_id
+	_controls.canvas_panel.update_selection_highlight(node_id)
+
+
+func _handle_block_duplicate_requested(node_id: int) -> void:
+	if _workspace_state == null:
+		return
+	var duplicated_node: BetterDotBlocksNode = _tree_editor.duplicate_node_by_id(
+		_workspace_state,
+		node_id
+	)
+	if duplicated_node != null:
+		_commit_block_change()
+
+
+func _commit_block_change() -> void:
 	refresh_document_view()
 	blocks_modified.emit()
 
@@ -316,20 +449,6 @@ func _handle_target_reset_requested() -> void:
 	refresh_document_view()
 
 
-func _handle_block_move_requested(node_id: int, direction_offset: int) -> void:
-	if _workspace_state == null:
-		return
-	var has_moved_block: bool = _tree_editor.move_node_within_parent(
-		_workspace_state,
-		node_id,
-		direction_offset
-	)
-	if not has_moved_block:
-		return
-	refresh_document_view()
-	blocks_modified.emit()
-
-
 func _handle_block_delete_requested(node_id: int) -> void:
 	if _workspace_state == null:
 		return
@@ -337,10 +456,8 @@ func _handle_block_delete_requested(node_id: int) -> void:
 		_workspace_state,
 		node_id
 	)
-	if not has_deleted_block:
-		return
-	refresh_document_view()
-	blocks_modified.emit()
+	if has_deleted_block:
+		_commit_block_change()
 
 
 func _clear_missing_selected_container() -> void:
