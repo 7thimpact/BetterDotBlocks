@@ -5,6 +5,8 @@ extends HSplitContainer
 
 signal blocks_modified()
 
+const FALLBACK_INTERFACE_SCALE_FRACTION: float = 1.0
+
 
 class WorkspaceChildControls extends RefCounted:
 	var palette_column: VBoxContainer = null
@@ -18,13 +20,21 @@ var _tree_editor: BetterDotBlocksTreeEditor = BetterDotBlocksTreeEditor.new()
 ## Nullable until initialize_workspace binds the plugin's shared workspace state and catalog.
 var _workspace_state: BetterDotBlocksWorkspaceState = null
 var _palette_catalog: BetterDotBlocksPaletteCatalog = null
+## Once the user drags the divider, window resizes stop overriding their chosen palette width.
+var _has_user_resized_palette: bool = false
 
 
 func _init() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split_offset = BetterDotBlocksPaletteTheme.PALETTE_DEFAULT_WIDTH_PIXELS
+	dragged.connect(_handle_divider_dragged)
 	_build_split_columns()
+
+
+func _notification(what_notification: int) -> void:
+	if what_notification == NOTIFICATION_RESIZED:
+		_update_palette_split()
 
 
 func initialize_workspace(
@@ -52,27 +62,56 @@ func apply_theme_and_scale() -> void:
 	if _workspace_state == null:
 		return
 	var is_dark_theme: bool = _workspace_state.mode.is_dark_theme
-	var scale_fraction: float = _workspace_state.compute_effective_scale_fraction()
+	var interface_scale_fraction: float = _workspace_state.compute_interface_scale_fraction()
+	var canvas_scale_fraction: float = _workspace_state.compute_effective_scale_fraction()
 	if _controls.category_header != null:
-		_controls.category_header.apply_visual_theme(is_dark_theme, scale_fraction)
+		_controls.category_header.apply_visual_theme(is_dark_theme, interface_scale_fraction)
 	if _controls.palette_drawer != null:
-		_controls.palette_drawer.apply_visual_theme(is_dark_theme, scale_fraction)
+		_controls.palette_drawer.apply_visual_theme(is_dark_theme, interface_scale_fraction)
 	if _controls.canvas_panel != null:
-		_controls.canvas_panel.apply_visual_theme(is_dark_theme, scale_fraction)
-	if _controls.canvas_panel != null:
-		_controls.canvas_panel.set_zoom_display(_workspace_state.mode.zoom_fraction)
-	var palette_column: VBoxContainer = _controls.palette_column
-	palette_column.custom_minimum_size.x = get_palette_column_width_pixels()
+		var canvas_panel: BetterDotBlocksCanvasPanel = _controls.canvas_panel
+		canvas_panel.apply_toolbar_scale(interface_scale_fraction)
+		canvas_panel.apply_visual_theme(is_dark_theme, canvas_scale_fraction)
+		canvas_panel.set_zoom_display(_workspace_state.mode.zoom_fraction)
+	_update_palette_split()
 
 
 func get_palette_column_width_pixels() -> float:
-	var scale_fraction: float = 1.0
-	if _workspace_state != null:
-		scale_fraction = _workspace_state.compute_effective_scale_fraction()
-	return BetterDotBlocksPaletteTheme.scale_pixels(
-		float(BetterDotBlocksPaletteTheme.PALETTE_MINIMUM_WIDTH_PIXELS),
-		scale_fraction
+	var palette_column: VBoxContainer = _controls.palette_column
+	if palette_column != null and palette_column.size.x > 1.0:
+		return palette_column.size.x
+	return BetterDotBlocksPaletteTheme.compute_palette_width_pixels(
+		size.x,
+		_resolve_interface_scale_fraction()
 	)
+
+
+func _update_palette_split() -> void:
+	var palette_column: VBoxContainer = _controls.palette_column
+	if palette_column == null:
+		return
+	var interface_scale_fraction: float = _resolve_interface_scale_fraction()
+	palette_column.custom_minimum_size.x = (
+		BetterDotBlocksPaletteTheme.compute_palette_minimum_width_pixels(
+			size.x,
+			interface_scale_fraction
+		)
+	)
+	if _has_user_resized_palette or size.x <= 0.0:
+		return
+	split_offset = roundi(
+		BetterDotBlocksPaletteTheme.compute_palette_width_pixels(size.x, interface_scale_fraction)
+	)
+
+
+func _resolve_interface_scale_fraction() -> float:
+	if _workspace_state == null:
+		return FALLBACK_INTERFACE_SCALE_FRACTION
+	return _workspace_state.compute_interface_scale_fraction()
+
+
+func _handle_divider_dragged(_offset_pixels: int) -> void:
+	_has_user_resized_palette = true
 
 
 func _handle_zoom_step_requested(step_count: int) -> void:
