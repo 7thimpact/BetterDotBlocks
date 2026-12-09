@@ -59,6 +59,8 @@ func apply_theme_and_scale() -> void:
 		_controls.palette_drawer.apply_visual_theme(is_dark_theme, scale_fraction)
 	if _controls.canvas_panel != null:
 		_controls.canvas_panel.apply_visual_theme(is_dark_theme, scale_fraction)
+	if _controls.canvas_panel != null:
+		_controls.canvas_panel.set_zoom_display(_workspace_state.mode.zoom_fraction)
 	var palette_column: VBoxContainer = _controls.palette_column
 	palette_column.custom_minimum_size.x = get_palette_column_width_pixels()
 
@@ -77,6 +79,13 @@ func _handle_zoom_step_requested(step_count: int) -> void:
 	if _workspace_state == null:
 		return
 	if _workspace_state.step_zoom_by_steps(step_count):
+		apply_theme_and_scale()
+
+
+func _handle_zoom_reset_requested() -> void:
+	if _workspace_state == null:
+		return
+	if _workspace_state.set_zoom_fraction(BetterDotBlocksWorkspaceState.DEFAULT_ZOOM_FRACTION):
 		apply_theme_and_scale()
 
 
@@ -178,6 +187,7 @@ func _create_canvas_panel() -> BetterDotBlocksCanvasPanel:
 	canvas_panel.block_move_requested.connect(_handle_block_move_requested)
 	canvas_panel.block_delete_requested.connect(_handle_block_delete_requested)
 	canvas_panel.zoom_step_requested.connect(_handle_zoom_step_requested)
+	canvas_panel.zoom_reset_requested.connect(_handle_zoom_reset_requested)
 	return canvas_panel
 
 

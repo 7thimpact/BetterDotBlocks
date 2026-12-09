@@ -10,12 +10,22 @@ signal target_reset_requested()
 signal block_move_requested(node_id: int, direction_offset: int)
 signal block_delete_requested(node_id: int)
 signal zoom_step_requested(step_count: int)
+signal zoom_reset_requested()
 
 const STATUS_BAR_HEIGHT_PIXELS: int = 26
 const STATUS_BAR_HORIZONTAL_PADDING_PIXELS: int = 10
 const STATUS_BAR_BORDER_WIDTH_PIXELS: int = 1
 const STATUS_BAR_ACTIVE_LEFT_BAR_PIXELS: int = 4
 const STATUS_BAR_ACTIVE_TINT_ALPHA_FRACTION: float = 0.10
+
+const ZOOM_BUTTON_MINIMUM_WIDTH_PIXELS: int = 26
+const ZOOM_PERCENT_BUTTON_MINIMUM_WIDTH_PIXELS: int = 52
+const ZOOM_OUT_TEXT: String = "−"
+const ZOOM_IN_TEXT: String = "+"
+const ZOOM_OUT_TOOLTIP: String = "Zoom out (Ctrl/Cmd + mouse wheel down, Ctrl/Cmd + −, or pinch)"
+const ZOOM_IN_TOOLTIP: String = "Zoom in (Ctrl/Cmd + mouse wheel up, Ctrl/Cmd + +, or pinch)"
+const ZOOM_RESET_TOOLTIP: String = "Reset zoom to 100% (Ctrl/Cmd + 0)"
+const PERCENT_PER_FRACTION: float = 100.0
 
 const TOP_LEVEL_TARGET_TEXT: String = "Target: Top-level script"
 const NESTED_TARGET_TEXT: String = "Target: Nested block (Click to reset to top-level)"
@@ -133,6 +143,8 @@ class CanvasRootDropZone extends MarginContainer:
 
 class CanvasLayoutControls extends RefCounted:
 	var status_button: Button = null
+	var zoom_buttons: Array[Button] = []
+	var zoom_percent_button: Button = null
 	var scroll_area: ScrollContainer = null
 	var gutter: LineNumberGutter = null
 	var root_drop_zone: CanvasRootDropZone = null
@@ -147,6 +159,7 @@ var _is_dark_theme: bool = false
 var _scale_fraction: float = 1.0
 var _last_root_blocks: Array[BetterDotBlocksNode] = []
 var _last_selected_container_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
+var _zoom_input_interpreter: BetterDotBlocksZoomInputInterpreter = BetterDotBlocksZoomInputInterpreter.new()
 
 
 func _init() -> void:
@@ -189,22 +202,59 @@ func apply_visual_theme(is_dark_theme: bool, scale_fraction: float) -> void:
 	_is_dark_theme = is_dark_theme
 	_scale_fraction = maxf(0.5, scale_fraction)
 	_apply_canvas_surface_style()
+	_apply_zoom_bar_styles()
 	if _layout.gutter != null:
 		var gutter: LineNumberGutter = _layout.gutter
 		gutter.set_dark_theme(is_dark_theme)
 	render_document_blocks(_last_root_blocks, _last_selected_container_node_id)
 
 
-func _gui_input(input_event: InputEvent) -> void:
-	var wheel_event: InputEventMouseButton = input_event as InputEventMouseButton
-	if wheel_event == null or not wheel_event.is_command_or_control_pressed():
+# Zoom is read in _input rather than _gui_input because the scroll area consumes wheel events
+# (and socket LineEdits stop them) before they can bubble up to this panel.
+func _input(input_event: InputEvent) -> void:
+	if not _is_zoom_input_target(input_event):
 		return
-	if wheel_event.button_index == MOUSE_BUTTON_WHEEL_UP:
-		zoom_step_requested.emit(1)
-		accept_event()
-	if wheel_event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-		zoom_step_requested.emit(-1)
-		accept_event()
+	var zoom_request: BetterDotBlocksZoomInputInterpreter.ZoomRequest = (
+		_zoom_input_interpreter.interpret_input_event(input_event)
+	)
+	if not zoom_request.is_zoom_request():
+		return
+	get_viewport().set_input_as_handled()
+	if zoom_request.kind == BetterDotBlocksZoomInputInterpreter.RequestKind.RESET:
+		zoom_reset_requested.emit()
+		return
+	if zoom_request.step_count != 0:
+		zoom_step_requested.emit(zoom_request.step_count)
+
+
+func set_zoom_display(zoom_fraction: float) -> void:
+	if _layout.zoom_percent_button == null:
+		return
+	var zoom_percent_button: Button = _layout.zoom_percent_button
+	zoom_percent_button.text = str(roundi(zoom_fraction * PERCENT_PER_FRACTION)) + "%"
+
+
+func _is_zoom_input_target(input_event: InputEvent) -> bool:
+	if not is_visible_in_tree():
+		return false
+	if input_event is InputEventMouse:
+		return _is_point_over_canvas((input_event as InputEventMouse).position)
+	if input_event is InputEventGesture:
+		return _is_point_over_canvas((input_event as InputEventGesture).position)
+	if input_event is InputEventKey:
+		return _is_point_over_canvas(get_global_mouse_position()) or _has_focus_within_canvas()
+	return false
+
+
+func _is_point_over_canvas(viewport_point_pixels: Vector2) -> bool:
+	return get_global_rect().has_point(viewport_point_pixels)
+
+
+func _has_focus_within_canvas() -> bool:
+	var focus_owner: Control = get_viewport().gui_get_focus_owner()
+	if focus_owner == null:
+		return false
+	return focus_owner == self or is_ancestor_of(focus_owner)
 
 
 func refresh_line_numbers(root_blocks: Array[BetterDotBlocksNode]) -> void:
@@ -242,9 +292,15 @@ func _build_canvas_layout() -> void:
 	outer_column.add_theme_constant_override("separation", 0)
 	add_child(outer_column)
 
+	var status_row: HBoxContainer = HBoxContainer.new()
+	status_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status_row.add_theme_constant_override("separation", 0)
+	outer_column.add_child(status_row)
+
 	var status_button: Button = _create_status_strip_button()
-	outer_column.add_child(status_button)
+	status_row.add_child(status_button)
 	_layout.status_button = status_button
+	_append_zoom_bar(status_row)
 
 	var scroll_area: ScrollContainer = ScrollContainer.new()
 	scroll_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -297,6 +353,87 @@ func _create_status_strip_button() -> Button:
 	)
 	status_button.pressed.connect(_handle_status_strip_pressed)
 	return status_button
+
+
+func _append_zoom_bar(status_row: HBoxContainer) -> void:
+	var zoom_out_button: Button = _create_zoom_bar_button(
+		ZOOM_OUT_TEXT,
+		ZOOM_OUT_TOOLTIP,
+		ZOOM_BUTTON_MINIMUM_WIDTH_PIXELS
+	)
+	zoom_out_button.pressed.connect(_handle_zoom_out_pressed)
+	status_row.add_child(zoom_out_button)
+
+	var zoom_percent_button: Button = _create_zoom_bar_button(
+		"100%",
+		ZOOM_RESET_TOOLTIP,
+		ZOOM_PERCENT_BUTTON_MINIMUM_WIDTH_PIXELS
+	)
+	zoom_percent_button.pressed.connect(_handle_zoom_reset_pressed)
+	status_row.add_child(zoom_percent_button)
+	_layout.zoom_percent_button = zoom_percent_button
+
+	var zoom_in_button: Button = _create_zoom_bar_button(
+		ZOOM_IN_TEXT,
+		ZOOM_IN_TOOLTIP,
+		ZOOM_BUTTON_MINIMUM_WIDTH_PIXELS
+	)
+	zoom_in_button.pressed.connect(_handle_zoom_in_pressed)
+	status_row.add_child(zoom_in_button)
+
+	_layout.zoom_buttons = [zoom_out_button, zoom_percent_button, zoom_in_button]
+	_apply_zoom_bar_styles()
+
+
+func _create_zoom_bar_button(
+	button_text: String,
+	tooltip: String,
+	minimum_width_pixels: int
+) -> Button:
+	var zoom_button: Button = Button.new()
+	zoom_button.text = button_text
+	zoom_button.tooltip_text = tooltip
+	zoom_button.focus_mode = Control.FOCUS_NONE
+	zoom_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	zoom_button.custom_minimum_size = Vector2(
+		float(minimum_width_pixels),
+		float(STATUS_BAR_HEIGHT_PIXELS)
+	)
+	zoom_button.add_theme_font_size_override(
+		"font_size",
+		BetterDotBlocksPaletteTheme.ACTION_BUTTON_FONT_SIZE_PIXELS
+	)
+	return zoom_button
+
+
+func _apply_zoom_bar_styles() -> void:
+	var text_color: Color = BetterDotBlocksPaletteTheme.resolve_unselected_category_text_color(
+		_is_dark_theme
+	)
+	var idle_style: StyleBoxFlat = _build_status_strip_stylebox(false)
+	idle_style.content_margin_left = 0
+	idle_style.content_margin_right = 0
+	var hover_style: StyleBoxFlat = idle_style.duplicate() as StyleBoxFlat
+	hover_style.bg_color = BetterDotBlocksPaletteTheme.resolve_canvas_surface_color(_is_dark_theme)
+	for zoom_button: Button in _layout.zoom_buttons:
+		zoom_button.add_theme_stylebox_override("normal", idle_style)
+		zoom_button.add_theme_stylebox_override("hover", hover_style)
+		zoom_button.add_theme_stylebox_override("pressed", hover_style)
+		zoom_button.add_theme_color_override("font_color", text_color)
+		zoom_button.add_theme_color_override("font_hover_color", text_color)
+		zoom_button.add_theme_color_override("font_pressed_color", text_color)
+
+
+func _handle_zoom_out_pressed() -> void:
+	zoom_step_requested.emit(-1)
+
+
+func _handle_zoom_in_pressed() -> void:
+	zoom_step_requested.emit(1)
+
+
+func _handle_zoom_reset_pressed() -> void:
+	zoom_reset_requested.emit()
 
 
 func _update_target_status_strip(selected_container_node_id: int) -> void:

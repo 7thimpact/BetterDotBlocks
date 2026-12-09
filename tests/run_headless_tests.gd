@@ -13,7 +13,16 @@ func _init() -> void:
 	_verify_tree_editor_mutations()
 	_verify_polygon_geometry()
 	_verify_workspace_ui_components()
+	_verify_zoom_input_interpreter()
+	_run_frame_dependent_checks.call_deferred()
 
+
+func _run_frame_dependent_checks() -> void:
+	await _verify_canvas_zoom_event_routing()
+	_print_summary_and_quit()
+
+
+func _print_summary_and_quit() -> void:
 	print(
 		"=== Summary: ",
 		_passed_assertion_count,
@@ -170,6 +179,139 @@ func _verify_workspace_ui_components() -> void:
 	workspace_view.refresh_document_view()
 	_assert_true(workspace_view.get_child_count() >= 2, "Workspace split view builds palette and canvas panels")
 	workspace_view.free()
+
+
+func _verify_zoom_input_interpreter() -> void:
+	var interpreter: BetterDotBlocksZoomInputInterpreter = BetterDotBlocksZoomInputInterpreter.new()
+	var control_wheel_up: InputEventMouseButton = _create_wheel_event(MOUSE_BUTTON_WHEEL_UP)
+	control_wheel_up.ctrl_pressed = true
+	_assert_equals(
+		interpreter.interpret_input_event(control_wheel_up).step_count,
+		1,
+		"Ctrl + wheel up zooms in one step"
+	)
+	var command_wheel_down: InputEventMouseButton = _create_wheel_event(MOUSE_BUTTON_WHEEL_DOWN)
+	command_wheel_down.meta_pressed = true
+	_assert_equals(
+		interpreter.interpret_input_event(command_wheel_down).step_count,
+		-1,
+		"Cmd (meta) + wheel down zooms out one step for macOS"
+	)
+	_assert_true(
+		not interpreter.interpret_input_event(_create_wheel_event(MOUSE_BUTTON_WHEEL_UP)).is_zoom_request(),
+		"Plain wheel without modifier still scrolls instead of zooming"
+	)
+
+	var pinch_event: InputEventMagnifyGesture = InputEventMagnifyGesture.new()
+	pinch_event.factor = 1.25
+	_assert_equals(
+		interpreter.interpret_input_event(pinch_event).step_count,
+		2,
+		"Trackpad pinch-out zooms in by accumulated steps"
+	)
+
+	var control_pan: InputEventPanGesture = InputEventPanGesture.new()
+	control_pan.ctrl_pressed = true
+	control_pan.delta = Vector2(0.0, 1.0)
+	var first_pan_request: BetterDotBlocksZoomInputInterpreter.ZoomRequest = (
+		interpreter.interpret_input_event(control_pan)
+	)
+	var second_pan_request: BetterDotBlocksZoomInputInterpreter.ZoomRequest = (
+		interpreter.interpret_input_event(control_pan)
+	)
+	_assert_true(
+		first_pan_request.is_zoom_request() and first_pan_request.step_count == 0
+		and second_pan_request.step_count == -1,
+		"Ctrl + trackpad scroll accumulates fractional deltas into whole zoom steps"
+	)
+
+	var reset_key: InputEventKey = InputEventKey.new()
+	reset_key.pressed = true
+	reset_key.ctrl_pressed = true
+	reset_key.keycode = KEY_0
+	_assert_equals(
+		interpreter.interpret_input_event(reset_key).kind,
+		BetterDotBlocksZoomInputInterpreter.RequestKind.RESET,
+		"Ctrl + 0 requests a zoom reset"
+	)
+
+
+func _verify_canvas_zoom_event_routing() -> void:
+	var catalog: BetterDotBlocksPaletteCatalog = BetterDotBlocksPaletteCatalog.new()
+	var workspace: BetterDotBlocksWorkspaceState = BetterDotBlocksWorkspaceState.new()
+	catalog.populate_workspace_palette(workspace)
+	var adapter: BetterDotBlocksGdscriptAdapter = BetterDotBlocksGdscriptAdapter.new()
+	var long_source_lines: PackedStringArray = ["extends Node2D", "", "func _ready() -> void:"]
+	for line_index in range(80):
+		long_source_lines.append("\tprint(\"line " + str(line_index) + "\")")
+	var initial_blocks: Array[BetterDotBlocksNode] = adapter.parse_source_into_blocks(
+		"\n".join(long_source_lines),
+		catalog
+	)
+	workspace.reset_document_blocks(initial_blocks, adapter.get_last_highest_node_id())
+
+	root.size = Vector2i(1280, 720)
+	var workspace_view: BetterDotBlocksWorkspaceView = BetterDotBlocksWorkspaceView.new()
+	workspace_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(workspace_view)
+	workspace_view.initialize_workspace(workspace, catalog)
+	await process_frame
+	await process_frame
+
+	var canvas_panel: BetterDotBlocksCanvasPanel = workspace_view.get_canvas_panel()
+	var scroll_area: ScrollContainer = _find_first_scroll_container(canvas_panel)
+	# Start mid-document so the scroll area could consume the wheel in either direction.
+	scroll_area.scroll_vertical = 200
+	var canvas_center_pixels: Vector2 = canvas_panel.get_global_rect().get_center()
+
+	var control_wheel_down: InputEventMouseButton = _create_wheel_event(MOUSE_BUTTON_WHEEL_DOWN)
+	control_wheel_down.ctrl_pressed = true
+	control_wheel_down.position = canvas_center_pixels
+	control_wheel_down.global_position = canvas_center_pixels
+	root.push_input(control_wheel_down)
+	_assert_true(
+		is_equal_approx(workspace.mode.zoom_fraction, 0.9) and scroll_area.scroll_vertical == 200,
+		"Ctrl + wheel over a scrolled canvas zooms instead of scrolling (issue #12)"
+	)
+
+	var meta_wheel_up: InputEventMouseButton = _create_wheel_event(MOUSE_BUTTON_WHEEL_UP)
+	meta_wheel_up.meta_pressed = true
+	meta_wheel_up.position = canvas_center_pixels
+	meta_wheel_up.global_position = canvas_center_pixels
+	root.push_input(meta_wheel_up)
+	root.push_input(meta_wheel_up)
+	_assert_true(
+		is_equal_approx(workspace.mode.zoom_fraction, 1.1) and scroll_area.scroll_vertical == 200,
+		"Cmd + wheel over the canvas zooms on macOS (issue #12)"
+	)
+
+	var plain_wheel_down: InputEventMouseButton = _create_wheel_event(MOUSE_BUTTON_WHEEL_DOWN)
+	plain_wheel_down.position = canvas_center_pixels
+	plain_wheel_down.global_position = canvas_center_pixels
+	root.push_input(plain_wheel_down)
+	_assert_true(
+		is_equal_approx(workspace.mode.zoom_fraction, 1.1) and scroll_area.scroll_vertical > 200,
+		"Plain wheel over the canvas still scrolls without zooming"
+	)
+	workspace_view.free()
+
+
+func _find_first_scroll_container(search_root: Node) -> ScrollContainer:
+	for child_node: Node in search_root.get_children():
+		if child_node is ScrollContainer:
+			return child_node as ScrollContainer
+		var nested_match: ScrollContainer = _find_first_scroll_container(child_node)
+		if nested_match != null:
+			return nested_match
+	return null
+
+
+func _create_wheel_event(wheel_button: MouseButton) -> InputEventMouseButton:
+	var wheel_event: InputEventMouseButton = InputEventMouseButton.new()
+	wheel_event.button_index = wheel_button
+	wheel_event.pressed = true
+	wheel_event.factor = 1.0
+	return wheel_event
 
 
 func _assert_true(condition: bool, description: String) -> void:
