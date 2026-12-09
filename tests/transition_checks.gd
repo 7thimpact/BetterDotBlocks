@@ -14,6 +14,9 @@ const HARNESS_SIZE_PIXELS: Vector2 = Vector2(1400.0, 820.0)
 const SCRIPT_LIST_WIDTH_PIXELS: float = 200.0
 const HALF_PROGRESS_FRACTION: float = 0.5
 const REVERSAL_PROGRESS_FRACTION: float = 0.4
+const PRESERVED_CARET_LINE_INDEX: int = 251
+const PRESERVED_CARET_COLUMN: int = 3
+const EDITED_SOCKET_TEXT: String = "\"edited from blocks\""
 
 const SAMPLE_SOURCE: String = """extends Node2D
 
@@ -68,6 +71,57 @@ func run_all_checks() -> void:
 	await _verify_zoomed_light_theme_alignment()
 	await _verify_real_clock_playback_finishes()
 	await _verify_instant_switch_without_animation()
+	await _verify_socket_edit_preserves_code_edit_state()
+	_verify_line_patcher_edge_cases()
+
+
+func _verify_socket_edit_preserves_code_edit_state() -> void:
+	var harness: EditorHarness = await _build_harness(_build_long_source(), false)
+	var code_edit: CodeEdit = harness.code_edit
+	code_edit.set_line_as_breakpoint(PRESERVED_CARET_LINE_INDEX, true)
+	code_edit.set_caret_line(PRESERVED_CARET_LINE_INDEX)
+	code_edit.set_caret_column(PRESERVED_CARET_COLUMN)
+	code_edit.set_line_as_first_visible(LONG_SCRIPT_FIRST_VISIBLE_LINE_INDEX)
+	harness.bridge.set_block_mode_enabled(true)
+	var edited_node: BetterDotBlocksNode = _find_first_nested_block(harness.workspace_state.document.root_blocks)
+	BetterDotBlocksTreeEditor.new().update_socket_value(harness.workspace_state, edited_node.identity.node_id, 0, EDITED_SOCKET_TEXT)
+	harness.workspace_view.blocks_modified.emit()
+	_assert_true(code_edit.text.contains("print(%s)" % EDITED_SOCKET_TEXT), "Socket edit is written into the CodeEdit")
+	_assert_equals(code_edit.get_caret_line(), PRESERVED_CARET_LINE_INDEX, "Socket edit keeps the caret line")
+	_assert_equals(code_edit.get_caret_column(), PRESERVED_CARET_COLUMN, "Socket edit keeps the caret column")
+	_assert_equals(code_edit.get_first_visible_line(), LONG_SCRIPT_FIRST_VISIBLE_LINE_INDEX, "Socket edit keeps the scroll position")
+	_assert_true(code_edit.is_line_breakpointed(PRESERVED_CARET_LINE_INDEX), "Socket edit keeps breakpoints on untouched lines")
+	code_edit.undo()
+	_assert_true(not code_edit.text.contains(EDITED_SOCKET_TEXT), "Socket edit is a single undo step")
+	await _dispose_harness(harness)
+
+
+func _verify_line_patcher_edge_cases() -> void:
+	var cases: Array[PackedStringArray] = [
+		PackedStringArray(["a\nb\nc", "a\nB\nc"]),
+		PackedStringArray(["a\nb", "a\nb\nc\nd"]),
+		PackedStringArray(["a\nb\nc\nd", "a\nb"]),
+		PackedStringArray(["a\nc", "a\nb\nc"]),
+		PackedStringArray(["a\nb\nc", "a\nc"]),
+		PackedStringArray(["x", "y\nz"]),
+		PackedStringArray(["", "a\nb"]),
+		PackedStringArray(["a\nb", ""]),
+	]
+	var code_edit: CodeEdit = CodeEdit.new()
+	var mismatch_count: int = 0
+	for patch_case: PackedStringArray in cases:
+		code_edit.text = patch_case[0]
+		BetterDotBlocksCodeEditPatcher.apply_source_text(code_edit, patch_case[1])
+		mismatch_count += 0 if code_edit.text == patch_case[1] else 1
+	code_edit.free()
+	_assert_equals(mismatch_count, 0, "Line patcher reproduces the target text for insert, delete, append and truncate edits")
+
+
+func _find_first_nested_block(root_blocks: Array[BetterDotBlocksNode]) -> BetterDotBlocksNode:
+	for block_node: BetterDotBlocksNode in root_blocks:
+		if not block_node.structure.child_blocks.is_empty():
+			return block_node.structure.child_blocks[0]
+	return null
 
 
 func _verify_freeze_lands_on_block_positions() -> void:

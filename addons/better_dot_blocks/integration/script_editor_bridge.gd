@@ -140,9 +140,7 @@ func flush_blocks_to_code_edit() -> void:
 	var serialized_source: String = _gdscript_adapter.serialize_blocks_into_source(
 		document_state.root_blocks
 	)
-	if _bound_code_edit.text != serialized_source:
-		_bound_code_edit.text = serialized_source
-		_bound_code_edit.text_changed.emit()
+	BetterDotBlocksCodeEditPatcher.apply_source_text(_bound_code_edit, serialized_source)
 	_workspace_state.mode.has_unsynced_block_changes = false
 	_is_synchronizing_code = false
 
