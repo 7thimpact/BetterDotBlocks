@@ -1,0 +1,131 @@
+BDBC: True
+# Sensing PenguinMod category (28 blocks, exact Sensing.txt order) converted to GDScript 4.x, same format as motion_blocks.yaml.
+# One entry per block per node-type category (4 x 28 = 112); entry keys keep the exact block label; multi-statement snippets use | literals.
+# PROPERTY PATHS: the property dropdown in '() of ()' / 'Set () of () to ()' substitutes to an indexed property path
+#   (x position -> position:x, y position -> position:y, direction -> rotation_degrees in 2D / rotation:y in 3D); targets are sibling nodes: get_node("../<Name>").
+# MOUSE: 2D uses get_global_mouse_position(); 3D uses the camera-ray point 10 units out (same convention as motion_blocks.yaml).
+#   mouse y reports -Godot-y (Scratch y-up convention).
+# TIMER: stored as node metadata 'timer_start' in msec; the timer reporter reads it, 'reset timer' writes it.
+# UNAVAILABLE (null with closest alternative): microphone level (loud?), PenguinMod account (logged in?), touch finger tracking,
+#   pixel-perfect touching of points/colors.
+
+Categories:
+  Sensing Node2D:
+    N2D () is number?: ("([INPUT,0])").is_valid_float()  # reporter (bool); text plugged as a quoted string (String.is_valid_float)
+    N2D () is text?: not ("([INPUT,apple])").is_valid_float()  # reporter (bool); closest: text = not a valid number
+    N2D () of (): (get_node("../([INPUT,Sprite1])")).get_indexed("([INPUT,position:x])")  # reporter; property dropdown -> indexed path (x position -> position:x, y position -> position:y, direction -> rotation_degrees in 2D / rotation:y in 3D)
+    N2D () of touching ()'s point: null  # needs pixel-perfect touch queries; closest alternative: Area2D/Area3D overlap, then read the collision point's properties
+    N2D () touching ()?: null  # a plain Node2D has no collision shapes; closest alternative: an Area2D overlap check
+    N2D Add () to clipboard: DisplayServer.clipboard_set("([INPUT,text])")  # Godot has real clipboard access
+    N2D clipboard item: DisplayServer.clipboard_get()  # reporter; current clipboard text
+    N2D current (): ([INPUT,year])  # whole-expression dropdown: year -> Time.get_datetime_dict_from_system()["year"], month -> ["month"], date -> ["day"], day of week -> (["weekday"] + 1) (1 = Sunday, like Scratch), hour -> ["hour"], minute -> ["minute"], second -> ["second"]
+    N2D days since 2000: (Time.get_unix_time_from_system() / 86400.0) - 10957.0  # reporter; 2000-01-01 = unix 946684800 s = day 10957
+    N2D direction to () () from () (): wrapf(rad_to_deg((Vector2(([INPUT,10]), -([INPUT,10])) - Vector2(([INPUT,10]), -([INPUT,10]))).angle()) + 90.0, -180.0, 180.0)  # first pair = target, second = source; Scratch y flipped; returns Scratch degrees (-180..180)
+    N2D distance from () () to () (): Vector2(([INPUT,10]), -([INPUT,10])).distance_to(Vector2(([INPUT,10]), -([INPUT,10])))  # first pair = source, second = target; the y flips cancel in the distance
+    N2D draggable?: get_meta("draggable", false)  # reporter (bool); drag mode stored as metadata for a drag hook (see set drag mode ())
+    N2D finger () x: null  # touch tracking needs state from _input events; closest alternative: record InputEventScreenTouch indices in a script and report index.x
+    N2D Is character () uppercase?: (RegEx.create_from_string("[A-Z]").search("([INPUT,A])") != null)  # reporter (bool); ASCII A-Z only (closest one-liner)
+    N2D Is mouse scrolling ()?: Input.is_mouse_button_pressed(([INPUT,wheel up]))  # dropdown: wheel up -> MOUSE_BUTTON_WHEEL_UP, wheel down -> MOUSE_BUTTON_WHEEL_DOWN; wheel 'pressed' only lasts one frame - a scroll accumulator in _input is more reliable
+    N2D key () hit?: Input.is_key_pressed(([INPUT,space]))  # dropdown: space -> KEY_SPACE, up arrow -> KEY_UP, left arrow -> KEY_LEFT, ... ; 'hit' (this frame only) needs a just-pressed tracker - is_key_pressed reports the held state (closest)
+    N2D key () pressed?: Input.is_key_pressed(([INPUT,space]))  # same KEY_* option map; reports the held state
+    N2D logged in?: null  # PenguinMod account system; no Godot analog
+    N2D loud?: null  # microphone level; closest alternative: AudioStreamMicrophone + AudioEffectCapture on a bus, averaged per frame
+    N2D mobile?: OS.has_feature("mobile")  # reporter (bool); true on Android/iOS builds (and web on mobile)
+    N2D mouse clicked?: (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))  # reporter (bool); any button held (PenguinMod variant)
+    N2D mouse down?: (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))  # reporter (bool); any button held (vanilla semantics)
+    N2D mouse x: get_global_mouse_position().x  # reporter; 2D mouse position
+    N2D mouse y: -get_global_mouse_position().y  # reporter; Scratch y-up -> negated Godot y
+    N2D reset timer: set_meta("timer_start", Time.get_ticks_msec())  # writes the timer anchor; see the timer reporter
+    N2D Set () of () to (): (get_node("../([INPUT,Sprite1])")).set_indexed("([INPUT,position:x])", ([INPUT,0]))  # property dropdown -> indexed path (same map as '() of ()'); value substituted as-is
+    N2D set drag mode (): set_meta("draggable", ([INPUT,true]))  # dropdown: draggable -> true, not draggable -> false; metadata flag a drag hook reads
+    N2D timer: ((Time.get_ticks_msec() - get_meta("timer_start", Time.get_ticks_msec())) / 1000.0)  # reporter; seconds since reset (0 until the first reset)
+
+  Sensing CharacterBody2D:
+    CB2D () is number?: ("([INPUT,0])").is_valid_float()  # reporter (bool); text plugged as a quoted string (String.is_valid_float)
+    CB2D () is text?: not ("([INPUT,apple])").is_valid_float()  # reporter (bool); closest: text = not a valid number
+    CB2D () of (): (get_node("../([INPUT,Sprite1])")).get_indexed("([INPUT,position:x])")  # reporter; property dropdown -> indexed path (x position -> position:x, y position -> position:y, direction -> rotation_degrees in 2D / rotation:y in 3D)
+    CB2D () of touching ()'s point: null  # needs pixel-perfect touch queries; closest alternative: Area2D/Area3D overlap, then read the collision point's properties
+    CB2D () touching ()?: null  # a plain Node2D has no collision shapes; closest alternative: an Area2D overlap check
+    CB2D Add () to clipboard: DisplayServer.clipboard_set("([INPUT,text])")  # Godot has real clipboard access
+    CB2D clipboard item: DisplayServer.clipboard_get()  # reporter; current clipboard text
+    CB2D current (): ([INPUT,year])  # whole-expression dropdown: year -> Time.get_datetime_dict_from_system()["year"], month -> ["month"], date -> ["day"], day of week -> (["weekday"] + 1) (1 = Sunday, like Scratch), hour -> ["hour"], minute -> ["minute"], second -> ["second"]
+    CB2D days since 2000: (Time.get_unix_time_from_system() / 86400.0) - 10957.0  # reporter; 2000-01-01 = unix 946684800 s = day 10957
+    CB2D direction to () () from () (): wrapf(rad_to_deg((Vector2(([INPUT,10]), -([INPUT,10])) - Vector2(([INPUT,10]), -([INPUT,10]))).angle()) + 90.0, -180.0, 180.0)  # first pair = target, second = source; Scratch y flipped; returns Scratch degrees (-180..180)
+    CB2D distance from () () to () (): Vector2(([INPUT,10]), -([INPUT,10])).distance_to(Vector2(([INPUT,10]), -([INPUT,10])))  # first pair = source, second = target; the y flips cancel in the distance
+    CB2D draggable?: get_meta("draggable", false)  # reporter (bool); drag mode stored as metadata for a drag hook (see set drag mode ())
+    CB2D finger () x: null  # touch tracking needs state from _input events; closest alternative: record InputEventScreenTouch indices in a script and report index.x
+    CB2D Is character () uppercase?: (RegEx.create_from_string("[A-Z]").search("([INPUT,A])") != null)  # reporter (bool); ASCII A-Z only (closest one-liner)
+    CB2D Is mouse scrolling ()?: Input.is_mouse_button_pressed(([INPUT,wheel up]))  # dropdown: wheel up -> MOUSE_BUTTON_WHEEL_UP, wheel down -> MOUSE_BUTTON_WHEEL_DOWN; wheel 'pressed' only lasts one frame - a scroll accumulator in _input is more reliable
+    CB2D key () hit?: Input.is_key_pressed(([INPUT,space]))  # dropdown: space -> KEY_SPACE, up arrow -> KEY_UP, left arrow -> KEY_LEFT, ... ; 'hit' (this frame only) needs a just-pressed tracker - is_key_pressed reports the held state (closest)
+    CB2D key () pressed?: Input.is_key_pressed(([INPUT,space]))  # same KEY_* option map; reports the held state
+    CB2D logged in?: null  # PenguinMod account system; no Godot analog
+    CB2D loud?: null  # microphone level; closest alternative: AudioStreamMicrophone + AudioEffectCapture on a bus, averaged per frame
+    CB2D mobile?: OS.has_feature("mobile")  # reporter (bool); true on Android/iOS builds (and web on mobile)
+    CB2D mouse clicked?: (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))  # reporter (bool); any button held (PenguinMod variant)
+    CB2D mouse down?: (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))  # reporter (bool); any button held (vanilla semantics)
+    CB2D mouse x: get_global_mouse_position().x  # reporter; 2D mouse position
+    CB2D mouse y: -get_global_mouse_position().y  # reporter; Scratch y-up -> negated Godot y
+    CB2D reset timer: set_meta("timer_start", Time.get_ticks_msec())  # writes the timer anchor; see the timer reporter
+    CB2D Set () of () to (): (get_node("../([INPUT,Sprite1])")).set_indexed("([INPUT,position:x])", ([INPUT,0]))  # property dropdown -> indexed path (same map as '() of ()'); value substituted as-is
+    CB2D set drag mode (): set_meta("draggable", ([INPUT,true]))  # dropdown: draggable -> true, not draggable -> false; metadata flag a drag hook reads
+    CB2D timer: ((Time.get_ticks_msec() - get_meta("timer_start", Time.get_ticks_msec())) / 1000.0)  # reporter; seconds since reset (0 until the first reset)
+
+  Sensing Node3D:
+    N3D () is number?: ("([INPUT,0])").is_valid_float()  # reporter (bool); text plugged as a quoted string (String.is_valid_float)
+    N3D () is text?: not ("([INPUT,apple])").is_valid_float()  # reporter (bool); closest: text = not a valid number
+    N3D () of (): (get_node("../([INPUT,Sprite1])")).get_indexed("([INPUT,position:x])")  # reporter; property dropdown -> indexed path (x position -> position:x, y position -> position:y, direction -> rotation_degrees in 2D / rotation:y in 3D)
+    N3D () of touching ()'s point: null  # needs pixel-perfect touch queries; closest alternative: Area2D/Area3D overlap, then read the collision point's properties
+    N3D () touching ()?: null  # closest alternative: an Area3D overlap check (test_move needs a motion vector)
+    N3D Add () to clipboard: DisplayServer.clipboard_set("([INPUT,text])")  # Godot has real clipboard access
+    N3D clipboard item: DisplayServer.clipboard_get()  # reporter; current clipboard text
+    N3D current (): ([INPUT,year])  # whole-expression dropdown: year -> Time.get_datetime_dict_from_system()["year"], month -> ["month"], date -> ["day"], day of week -> (["weekday"] + 1) (1 = Sunday, like Scratch), hour -> ["hour"], minute -> ["minute"], second -> ["second"]
+    N3D days since 2000: (Time.get_unix_time_from_system() / 86400.0) - 10957.0  # reporter; 2000-01-01 = unix 946684800 s = day 10957
+    N3D direction to () () from () (): wrapf(rad_to_deg(atan2((([INPUT,10]) - ([INPUT,10])), (([INPUT,10]) - ([INPUT,10])))), -180.0, 180.0)  # 3D ground plane: atan2(to_x - from_x, from_y - to_y) (Scratch y = -Z); returns Scratch degrees
+    N3D distance from () () to () (): Vector2(([INPUT,10]), ([INPUT,10])).distance_to(Vector2(([INPUT,10]), ([INPUT,10])))  # ground-plane distance (Scratch y = -Z, sign cancels); node height ignored
+    N3D draggable?: get_meta("draggable", false)  # reporter (bool); drag mode stored as metadata for a drag hook (see set drag mode ())
+    N3D finger () x: null  # touch tracking needs state from _input events; closest alternative: record InputEventScreenTouch indices in a script and report index.x
+    N3D Is character () uppercase?: (RegEx.create_from_string("[A-Z]").search("([INPUT,A])") != null)  # reporter (bool); ASCII A-Z only (closest one-liner)
+    N3D Is mouse scrolling ()?: Input.is_mouse_button_pressed(([INPUT,wheel up]))  # dropdown: wheel up -> MOUSE_BUTTON_WHEEL_UP, wheel down -> MOUSE_BUTTON_WHEEL_DOWN; wheel 'pressed' only lasts one frame - a scroll accumulator in _input is more reliable
+    N3D key () hit?: Input.is_key_pressed(([INPUT,space]))  # dropdown: space -> KEY_SPACE, up arrow -> KEY_UP, left arrow -> KEY_LEFT, ... ; 'hit' (this frame only) needs a just-pressed tracker - is_key_pressed reports the held state (closest)
+    N3D key () pressed?: Input.is_key_pressed(([INPUT,space]))  # same KEY_* option map; reports the held state
+    N3D logged in?: null  # PenguinMod account system; no Godot analog
+    N3D loud?: null  # microphone level; closest alternative: AudioStreamMicrophone + AudioEffectCapture on a bus, averaged per frame
+    N3D mobile?: OS.has_feature("mobile")  # reporter (bool); true on Android/iOS builds (and web on mobile)
+    N3D mouse clicked?: (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))  # reporter (bool); any button held (PenguinMod variant)
+    N3D mouse down?: (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))  # reporter (bool); any button held (vanilla semantics)
+    N3D mouse x: (get_viewport().get_camera_3d().project_ray_origin(get_viewport().get_mouse_position()) + get_viewport().get_camera_3d().project_ray_normal(get_viewport().get_mouse_position()) * 10.0).x  # reporter; x of the camera-ray point (see header)
+    N3D mouse y: (get_viewport().get_camera_3d().project_ray_origin(get_viewport().get_mouse_position()) + get_viewport().get_camera_3d().project_ray_normal(get_viewport().get_mouse_position()) * 10.0).y  # reporter; y of the camera-ray point (see header)
+    N3D reset timer: set_meta("timer_start", Time.get_ticks_msec())  # writes the timer anchor; see the timer reporter
+    N3D Set () of () to (): (get_node("../([INPUT,Sprite1])")).set_indexed("([INPUT,position:x])", ([INPUT,0]))  # property dropdown -> indexed path (same map as '() of ()'); value substituted as-is
+    N3D set drag mode (): set_meta("draggable", ([INPUT,true]))  # dropdown: draggable -> true, not draggable -> false; metadata flag a drag hook reads
+    N3D timer: ((Time.get_ticks_msec() - get_meta("timer_start", Time.get_ticks_msec())) / 1000.0)  # reporter; seconds since reset (0 until the first reset)
+
+  Sensing CharacterBody3D:
+    CB3D () is number?: ("([INPUT,0])").is_valid_float()  # reporter (bool); text plugged as a quoted string (String.is_valid_float)
+    CB3D () is text?: not ("([INPUT,apple])").is_valid_float()  # reporter (bool); closest: text = not a valid number
+    CB3D () of (): (get_node("../([INPUT,Sprite1])")).get_indexed("([INPUT,position:x])")  # reporter; property dropdown -> indexed path (x position -> position:x, y position -> position:y, direction -> rotation_degrees in 2D / rotation:y in 3D)
+    CB3D () of touching ()'s point: null  # needs pixel-perfect touch queries; closest alternative: Area2D/Area3D overlap, then read the collision point's properties
+    CB3D () touching ()?: null  # closest alternative: an Area3D overlap check (test_move needs a motion vector)
+    CB3D Add () to clipboard: DisplayServer.clipboard_set("([INPUT,text])")  # Godot has real clipboard access
+    CB3D clipboard item: DisplayServer.clipboard_get()  # reporter; current clipboard text
+    CB3D current (): ([INPUT,year])  # whole-expression dropdown: year -> Time.get_datetime_dict_from_system()["year"], month -> ["month"], date -> ["day"], day of week -> (["weekday"] + 1) (1 = Sunday, like Scratch), hour -> ["hour"], minute -> ["minute"], second -> ["second"]
+    CB3D days since 2000: (Time.get_unix_time_from_system() / 86400.0) - 10957.0  # reporter; 2000-01-01 = unix 946684800 s = day 10957
+    CB3D direction to () () from () (): wrapf(rad_to_deg(atan2((([INPUT,10]) - ([INPUT,10])), (([INPUT,10]) - ([INPUT,10])))), -180.0, 180.0)  # 3D ground plane: atan2(to_x - from_x, from_y - to_y) (Scratch y = -Z); returns Scratch degrees
+    CB3D distance from () () to () (): Vector2(([INPUT,10]), ([INPUT,10])).distance_to(Vector2(([INPUT,10]), ([INPUT,10])))  # ground-plane distance (Scratch y = -Z, sign cancels); node height ignored
+    CB3D draggable?: get_meta("draggable", false)  # reporter (bool); drag mode stored as metadata for a drag hook (see set drag mode ())
+    CB3D finger () x: null  # touch tracking needs state from _input events; closest alternative: record InputEventScreenTouch indices in a script and report index.x
+    CB3D Is character () uppercase?: (RegEx.create_from_string("[A-Z]").search("([INPUT,A])") != null)  # reporter (bool); ASCII A-Z only (closest one-liner)
+    CB3D Is mouse scrolling ()?: Input.is_mouse_button_pressed(([INPUT,wheel up]))  # dropdown: wheel up -> MOUSE_BUTTON_WHEEL_UP, wheel down -> MOUSE_BUTTON_WHEEL_DOWN; wheel 'pressed' only lasts one frame - a scroll accumulator in _input is more reliable
+    CB3D key () hit?: Input.is_key_pressed(([INPUT,space]))  # dropdown: space -> KEY_SPACE, up arrow -> KEY_UP, left arrow -> KEY_LEFT, ... ; 'hit' (this frame only) needs a just-pressed tracker - is_key_pressed reports the held state (closest)
+    CB3D key () pressed?: Input.is_key_pressed(([INPUT,space]))  # same KEY_* option map; reports the held state
+    CB3D logged in?: null  # PenguinMod account system; no Godot analog
+    CB3D loud?: null  # microphone level; closest alternative: AudioStreamMicrophone + AudioEffectCapture on a bus, averaged per frame
+    CB3D mobile?: OS.has_feature("mobile")  # reporter (bool); true on Android/iOS builds (and web on mobile)
+    CB3D mouse clicked?: (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))  # reporter (bool); any button held (PenguinMod variant)
+    CB3D mouse down?: (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))  # reporter (bool); any button held (vanilla semantics)
+    CB3D mouse x: (get_viewport().get_camera_3d().project_ray_origin(get_viewport().get_mouse_position()) + get_viewport().get_camera_3d().project_ray_normal(get_viewport().get_mouse_position()) * 10.0).x  # reporter; x of the camera-ray point (see header)
+    CB3D mouse y: (get_viewport().get_camera_3d().project_ray_origin(get_viewport().get_mouse_position()) + get_viewport().get_camera_3d().project_ray_normal(get_viewport().get_mouse_position()) * 10.0).y  # reporter; y of the camera-ray point (see header)
+    CB3D reset timer: set_meta("timer_start", Time.get_ticks_msec())  # writes the timer anchor; see the timer reporter
+    CB3D Set () of () to (): (get_node("../([INPUT,Sprite1])")).set_indexed("([INPUT,position:x])", ([INPUT,0]))  # property dropdown -> indexed path (same map as '() of ()'); value substituted as-is
+    CB3D set drag mode (): set_meta("draggable", ([INPUT,true]))  # dropdown: draggable -> true, not draggable -> false; metadata flag a drag hook reads
+    CB3D timer: ((Time.get_ticks_msec() - get_meta("timer_start", Time.get_ticks_msec())) / 1000.0)  # reporter; seconds since reset (0 until the first reset)

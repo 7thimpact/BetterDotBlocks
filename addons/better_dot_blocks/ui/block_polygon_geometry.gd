@@ -1,48 +1,72 @@
 @tool
 class_name BetterDotBlocksPolygonGeometry
 extends RefCounted
-## Computes clockwise beveled Droplet polygons for statement, value, and compound blocks.
+## Computes clockwise beveled Droplet polygons and drop-slot highlight polylines scaled by zoom.
+
+const MINIMUM_BEVEL_SPAN_MULTIPLIER: float = 4.0
+const HEADER_BEVEL_MARGIN_MULTIPLIER: float = 3.0
 
 
-static func build_value_polygon(width_pixels: float, height_pixels: float) -> PackedVector2Array:
-	var bevel_pixels: float = BetterDotBlocksPaletteTheme.BEVEL_CLIP_PIXELS
-	var clamped_width: float = maxf(width_pixels, bevel_pixels * 4.0)
-	var clamped_height: float = maxf(height_pixels, bevel_pixels * 4.0)
+static func build_value_polygon(
+	width_pixels: float,
+	height_pixels: float,
+	scale_fraction: float = 1.0
+) -> PackedVector2Array:
+	var bevel_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.BEVEL_CLIP_PIXELS,
+		scale_fraction
+	)
+	var clamped_width_pixels: float = maxf(width_pixels, bevel_pixels * MINIMUM_BEVEL_SPAN_MULTIPLIER)
+	var clamped_height_pixels: float = maxf(height_pixels, bevel_pixels * MINIMUM_BEVEL_SPAN_MULTIPLIER)
 
-	var points: PackedVector2Array = PackedVector2Array([
+	return PackedVector2Array([
 		Vector2(bevel_pixels, 0.0),
-		Vector2(clamped_width - bevel_pixels, 0.0),
-		Vector2(clamped_width, bevel_pixels),
-		Vector2(clamped_width, clamped_height - bevel_pixels),
-		Vector2(clamped_width - bevel_pixels, clamped_height),
-		Vector2(bevel_pixels, clamped_height),
-		Vector2(0.0, clamped_height - bevel_pixels),
+		Vector2(clamped_width_pixels - bevel_pixels, 0.0),
+		Vector2(clamped_width_pixels, bevel_pixels),
+		Vector2(clamped_width_pixels, clamped_height_pixels - bevel_pixels),
+		Vector2(clamped_width_pixels - bevel_pixels, clamped_height_pixels),
+		Vector2(bevel_pixels, clamped_height_pixels),
+		Vector2(0.0, clamped_height_pixels - bevel_pixels),
 		Vector2(0.0, bevel_pixels),
 	])
-	return points
 
 
 static func build_statement_polygon(
 	width_pixels: float,
-	body_height_pixels: float
+	body_height_pixels: float,
+	scale_fraction: float = 1.0
 ) -> PackedVector2Array:
-	var bevel_pixels: float = BetterDotBlocksPaletteTheme.BEVEL_CLIP_PIXELS
-	var tab_offset: float = BetterDotBlocksPaletteTheme.PUZZLE_TAB_OFFSET_PIXELS
-	var tab_width: float = BetterDotBlocksPaletteTheme.PUZZLE_TAB_WIDTH_PIXELS
-	var minimum_width: float = tab_offset + tab_width + bevel_pixels * 3.0
-	var clamped_width: float = maxf(width_pixels, minimum_width)
-	var clamped_height: float = maxf(body_height_pixels, bevel_pixels * 4.0)
+	var bevel_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.BEVEL_CLIP_PIXELS,
+		scale_fraction
+	)
+	var tab_offset_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.PUZZLE_TAB_OFFSET_PIXELS,
+		scale_fraction
+	)
+	var tab_width_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.PUZZLE_TAB_WIDTH_PIXELS,
+		scale_fraction
+	)
+	var minimum_width_pixels: float = (
+		tab_offset_pixels + tab_width_pixels + (bevel_pixels * HEADER_BEVEL_MARGIN_MULTIPLIER)
+	)
+	var clamped_width_pixels: float = maxf(width_pixels, minimum_width_pixels)
+	var clamped_height_pixels: float = maxf(
+		body_height_pixels,
+		bevel_pixels * MINIMUM_BEVEL_SPAN_MULTIPLIER
+	)
 
 	var points: PackedVector2Array = PackedVector2Array()
 	points.append(Vector2(bevel_pixels, 0.0))
-	_append_top_notch_left_to_right(points, tab_offset, 0.0)
-	points.append(Vector2(clamped_width - bevel_pixels, 0.0))
-	points.append(Vector2(clamped_width, bevel_pixels))
-	points.append(Vector2(clamped_width, clamped_height - bevel_pixels))
-	points.append(Vector2(clamped_width - bevel_pixels, clamped_height))
-	_append_bottom_tab_right_to_left(points, tab_offset, clamped_height)
-	points.append(Vector2(bevel_pixels, clamped_height))
-	points.append(Vector2(0.0, clamped_height - bevel_pixels))
+	_append_top_notch_left_to_right(points, tab_offset_pixels, 0.0, scale_fraction)
+	points.append(Vector2(clamped_width_pixels - bevel_pixels, 0.0))
+	points.append(Vector2(clamped_width_pixels, bevel_pixels))
+	points.append(Vector2(clamped_width_pixels, clamped_height_pixels - bevel_pixels))
+	points.append(Vector2(clamped_width_pixels - bevel_pixels, clamped_height_pixels))
+	_append_bottom_tab_right_to_left(points, tab_offset_pixels, clamped_height_pixels, scale_fraction)
+	points.append(Vector2(bevel_pixels, clamped_height_pixels))
+	points.append(Vector2(0.0, clamped_height_pixels - bevel_pixels))
 	points.append(Vector2(0.0, bevel_pixels))
 	return points
 
@@ -51,48 +75,104 @@ static func build_compound_polygon(
 	header_width_pixels: float,
 	header_height_pixels: float,
 	inner_body_height_pixels: float,
-	tongue_width_pixels: float
+	tongue_width_pixels: float,
+	scale_fraction: float = 1.0
 ) -> PackedVector2Array:
-	var bevel_pixels: float = BetterDotBlocksPaletteTheme.BEVEL_CLIP_PIXELS
-	var spine_width: float = BetterDotBlocksPaletteTheme.INDENT_SPINE_WIDTH_PIXELS
-	var tongue_height: float = BetterDotBlocksPaletteTheme.INDENT_TONGUE_HEIGHT_PIXELS
-	var tab_offset: float = BetterDotBlocksPaletteTheme.PUZZLE_TAB_OFFSET_PIXELS
-	var tab_width: float = BetterDotBlocksPaletteTheme.PUZZLE_TAB_WIDTH_PIXELS
+	var bevel_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.BEVEL_CLIP_PIXELS,
+		scale_fraction
+	)
+	var spine_width_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.INDENT_SPINE_WIDTH_PIXELS,
+		scale_fraction
+	)
+	var tongue_height_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.INDENT_TONGUE_HEIGHT_PIXELS,
+		scale_fraction
+	)
+	var tab_offset_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.PUZZLE_TAB_OFFSET_PIXELS,
+		scale_fraction
+	)
+	var tab_width_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.PUZZLE_TAB_WIDTH_PIXELS,
+		scale_fraction
+	)
+	var minimum_body_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.INDENT_MINIMUM_BODY_HEIGHT_PIXELS,
+		scale_fraction
+	)
+	var minimum_tongue_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.INDENT_MINIMUM_TONGUE_WIDTH_PIXELS,
+		scale_fraction
+	)
 
-	var minimum_header_width: float = spine_width + tab_offset + tab_width + bevel_pixels * 3.0
-	var safe_header_width: float = maxf(header_width_pixels, minimum_header_width)
-	var safe_header_height: float = maxf(header_height_pixels, bevel_pixels * 4.0)
-	var safe_body_height: float = maxf(
-		inner_body_height_pixels,
-		BetterDotBlocksPaletteTheme.INDENT_MINIMUM_BODY_HEIGHT_PIXELS
+	var minimum_header_width_pixels: float = (
+		spine_width_pixels + tab_offset_pixels + tab_width_pixels + (bevel_pixels * HEADER_BEVEL_MARGIN_MULTIPLIER)
 	)
-	var safe_tongue_width: float = maxf(
-		tongue_width_pixels,
-		BetterDotBlocksPaletteTheme.INDENT_MINIMUM_TONGUE_WIDTH_PIXELS
+	var safe_header_width_pixels: float = maxf(header_width_pixels, minimum_header_width_pixels)
+	var safe_header_height_pixels: float = maxf(
+		header_height_pixels,
+		bevel_pixels * MINIMUM_BEVEL_SPAN_MULTIPLIER
 	)
-	var floor_vertical: float = safe_header_height + safe_body_height
-	var bottom_vertical: float = floor_vertical + tongue_height
+	var safe_body_height_pixels: float = maxf(inner_body_height_pixels, minimum_body_pixels)
+	var safe_tongue_width_pixels: float = maxf(tongue_width_pixels, minimum_tongue_pixels)
+	var floor_vertical_pixels: float = safe_header_height_pixels + safe_body_height_pixels
+	var bottom_vertical_pixels: float = floor_vertical_pixels + tongue_height_pixels
 
 	var points: PackedVector2Array = PackedVector2Array()
 	points.append(Vector2(bevel_pixels, 0.0))
-	_append_top_notch_left_to_right(points, tab_offset, 0.0)
-	points.append(Vector2(safe_header_width - bevel_pixels, 0.0))
-	points.append(Vector2(safe_header_width, bevel_pixels))
-	points.append(Vector2(safe_header_width, safe_header_height - bevel_pixels))
-	points.append(Vector2(safe_header_width - bevel_pixels, safe_header_height))
-	_append_bottom_tab_right_to_left(points, spine_width + tab_offset, safe_header_height)
-	points.append(Vector2(spine_width + bevel_pixels, safe_header_height))
-	points.append(Vector2(spine_width, safe_header_height + bevel_pixels))
-	points.append(Vector2(spine_width, floor_vertical - bevel_pixels))
-	points.append(Vector2(spine_width + bevel_pixels, floor_vertical))
-	points.append(Vector2(safe_tongue_width - bevel_pixels, floor_vertical))
-	points.append(Vector2(safe_tongue_width, floor_vertical + bevel_pixels))
-	points.append(Vector2(safe_tongue_width, bottom_vertical - bevel_pixels))
-	points.append(Vector2(safe_tongue_width - bevel_pixels, bottom_vertical))
-	_append_bottom_tab_right_to_left(points, tab_offset, bottom_vertical)
-	points.append(Vector2(bevel_pixels, bottom_vertical))
-	points.append(Vector2(0.0, bottom_vertical - bevel_pixels))
+	_append_top_notch_left_to_right(points, tab_offset_pixels, 0.0, scale_fraction)
+	points.append(Vector2(safe_header_width_pixels - bevel_pixels, 0.0))
+	points.append(Vector2(safe_header_width_pixels, bevel_pixels))
+	points.append(Vector2(safe_header_width_pixels, safe_header_height_pixels - bevel_pixels))
+	points.append(Vector2(safe_header_width_pixels - bevel_pixels, safe_header_height_pixels))
+	_append_bottom_tab_right_to_left(
+		points,
+		spine_width_pixels + tab_offset_pixels,
+		safe_header_height_pixels,
+		scale_fraction
+	)
+	points.append(Vector2(spine_width_pixels + bevel_pixels, safe_header_height_pixels))
+	points.append(Vector2(spine_width_pixels, safe_header_height_pixels + bevel_pixels))
+	points.append(Vector2(spine_width_pixels, floor_vertical_pixels - bevel_pixels))
+	points.append(Vector2(spine_width_pixels + bevel_pixels, floor_vertical_pixels))
+	points.append(Vector2(safe_tongue_width_pixels - bevel_pixels, floor_vertical_pixels))
+	points.append(Vector2(safe_tongue_width_pixels, floor_vertical_pixels + bevel_pixels))
+	points.append(Vector2(safe_tongue_width_pixels, bottom_vertical_pixels - bevel_pixels))
+	points.append(Vector2(safe_tongue_width_pixels - bevel_pixels, bottom_vertical_pixels))
+	_append_bottom_tab_right_to_left(points, tab_offset_pixels, bottom_vertical_pixels, scale_fraction)
+	points.append(Vector2(bevel_pixels, bottom_vertical_pixels))
+	points.append(Vector2(0.0, bottom_vertical_pixels - bevel_pixels))
 	points.append(Vector2(0.0, bevel_pixels))
+	return points
+
+
+static func build_drop_highlight_polyline(
+	origin_point_pixels: Vector2,
+	bar_width_pixels: float,
+	scale_fraction: float = 1.0
+) -> PackedVector2Array:
+	var tab_offset_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.PUZZLE_TAB_OFFSET_PIXELS,
+		scale_fraction
+	)
+	var tab_width_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.PUZZLE_TAB_WIDTH_PIXELS,
+		scale_fraction
+	)
+	var minimum_span_pixels: float = tab_offset_pixels + tab_width_pixels + tab_offset_pixels
+	var clamped_width_pixels: float = maxf(bar_width_pixels, minimum_span_pixels)
+
+	var points: PackedVector2Array = PackedVector2Array()
+	points.append(origin_point_pixels)
+	_append_top_notch_left_to_right(
+		points,
+		origin_point_pixels.x + tab_offset_pixels,
+		origin_point_pixels.y,
+		scale_fraction
+	)
+	points.append(Vector2(origin_point_pixels.x + clamped_width_pixels, origin_point_pixels.y))
 	return points
 
 
@@ -105,29 +185,63 @@ static func build_closed_outline(polygon_points: PackedVector2Array) -> PackedVe
 
 static func _append_top_notch_left_to_right(
 	points: PackedVector2Array,
-	offset_horizontal: float,
-	top_vertical: float
+	offset_horizontal_pixels: float,
+	top_vertical_pixels: float,
+	scale_fraction: float
 ) -> void:
-	var tab_width: float = BetterDotBlocksPaletteTheme.PUZZLE_TAB_WIDTH_PIXELS
-	var tab_height: float = BetterDotBlocksPaletteTheme.PUZZLE_TAB_HEIGHT_PIXELS
-	var tab_slant: float = BetterDotBlocksPaletteTheme.PUZZLE_TAB_SLANT_PIXELS
+	var tab_width_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.PUZZLE_TAB_WIDTH_PIXELS,
+		scale_fraction
+	)
+	var tab_height_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.PUZZLE_TAB_HEIGHT_PIXELS,
+		scale_fraction
+	)
+	var tab_slant_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.PUZZLE_TAB_SLANT_PIXELS,
+		scale_fraction
+	)
 
-	points.append(Vector2(offset_horizontal, top_vertical))
-	points.append(Vector2(offset_horizontal + tab_slant, top_vertical + tab_height))
-	points.append(Vector2(offset_horizontal + tab_width - tab_slant, top_vertical + tab_height))
-	points.append(Vector2(offset_horizontal + tab_width, top_vertical))
+	points.append(Vector2(offset_horizontal_pixels, top_vertical_pixels))
+	points.append(
+		Vector2(offset_horizontal_pixels + tab_slant_pixels, top_vertical_pixels + tab_height_pixels)
+	)
+	points.append(
+		Vector2(
+			offset_horizontal_pixels + tab_width_pixels - tab_slant_pixels,
+			top_vertical_pixels + tab_height_pixels
+		)
+	)
+	points.append(Vector2(offset_horizontal_pixels + tab_width_pixels, top_vertical_pixels))
 
 
 static func _append_bottom_tab_right_to_left(
 	points: PackedVector2Array,
-	offset_horizontal: float,
-	bottom_vertical: float
+	offset_horizontal_pixels: float,
+	bottom_vertical_pixels: float,
+	scale_fraction: float
 ) -> void:
-	var tab_width: float = BetterDotBlocksPaletteTheme.PUZZLE_TAB_WIDTH_PIXELS
-	var tab_height: float = BetterDotBlocksPaletteTheme.PUZZLE_TAB_HEIGHT_PIXELS
-	var tab_slant: float = BetterDotBlocksPaletteTheme.PUZZLE_TAB_SLANT_PIXELS
+	var tab_width_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.PUZZLE_TAB_WIDTH_PIXELS,
+		scale_fraction
+	)
+	var tab_height_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.PUZZLE_TAB_HEIGHT_PIXELS,
+		scale_fraction
+	)
+	var tab_slant_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.PUZZLE_TAB_SLANT_PIXELS,
+		scale_fraction
+	)
 
-	points.append(Vector2(offset_horizontal + tab_width, bottom_vertical))
-	points.append(Vector2(offset_horizontal + tab_width - tab_slant, bottom_vertical + tab_height))
-	points.append(Vector2(offset_horizontal + tab_slant, bottom_vertical + tab_height))
-	points.append(Vector2(offset_horizontal, bottom_vertical))
+	points.append(Vector2(offset_horizontal_pixels + tab_width_pixels, bottom_vertical_pixels))
+	points.append(
+		Vector2(
+			offset_horizontal_pixels + tab_width_pixels - tab_slant_pixels,
+			bottom_vertical_pixels + tab_height_pixels
+		)
+	)
+	points.append(
+		Vector2(offset_horizontal_pixels + tab_slant_pixels, bottom_vertical_pixels + tab_height_pixels)
+	)
+	points.append(Vector2(offset_horizontal_pixels, bottom_vertical_pixels))

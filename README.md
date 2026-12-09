@@ -1,32 +1,41 @@
 # BetterDotBlocks
 
-**BetterDotBlocks** is a pure-GDScript **Godot 4.3+** `EditorPlugin` (`addons/better_dot_blocks/`) inspired by Code.org's [Droplet](https://github.com/droplet-editor/droplet). It adds a **Show Blocks / Show Text** toggle directly inside Godot's built-in **Script** tab so learners and developers can edit real `.gd` scripts visually as Droplet blocks and swap seamlessly back to Godot's native GDScript editor at any time.
+**BetterDotBlocks** is a pure-GDScript **Godot 4.3+** `EditorPlugin` (`addons/better_dot_blocks/`) modeled on Code.org's [Droplet](https://github.com/droplet-editor/droplet). It embeds a **Show Blocks / Show Text** mode toggle directly inside Godot's built-in **Script** tab so learners and developers can build real `.gd` scripts visually with draggable Droplet blocks, custom community `.yaml` block presets, and smooth **Melt / Freeze** block-to-text transitions.
 
 ## Features
 
-- **In-Place `Script` Tab Swap:** Injects a `Show Blocks` / `Show Text` toggle button into Godot 4's `ScriptEditor` toolbar while keeping your left open-scripts list and native `CodeEdit` features intact.
-- **Droplet-Style Block Workspace:**
-  - **2-Column Colored Category Header:** `Output`, `Variables`, `Functions`, `Logic`, `Operators`, and `Control flow` with Droplet's signature `10px` category color bars and active full-color fill.
-  - **Procedural Beveled Blocks & White Sockets:** Custom `_draw()` statement blocks (with top puzzle notch and bottom tab), beveled value blocks, C-shaped compound indent blocks (`func`, `if`, `elif`, `else`, `for`, `while`), and auto-expanding white `LineEdit` sockets.
-  - **Synchronized Line-Number Gutter:** Gray line-number gutter on the left of the canvas aligned vertically with every block and nested block's generated GDScript line number.
-- **Lossless Round-Trip `.gd` Editing:**
-  - Edits real `.gd` files directly—no custom file extension or sidecar files.
-  - Any advanced or multiline GDScript construct (such as `@tool`, `match`, multiline dictionaries/arrays, or trailing inline comments) wraps safely in a **Raw GDScript** block so toggling between Blocks and Text never loses user code.
-- **Multi-Language Adapter Seam:** Built around `BetterDotBlocksLanguageAdapter` (`addons/better_dot_blocks/language/language_adapter.gd`) so future C# support can plug into the same block workspace UI.
+- **Authentic Droplet Block System (`Script` Tab Integration):**
+  - Compact, text-height procedural beveled blocks (statement blocks with top puzzle notch & bottom tab, beveled reporter/value blocks, C-shaped compound indent blocks, and sleek gray comment blocks).
+  - **Animated Melt & Freeze Transitions:** Smoothly melts colored block shells away as code translates into Godot's native `CodeEdit` on **Show Text**, and freezes text lines back into blocks as the palette slides open on **Show Blocks**.
+- **Full Drag-and-Drop Editing:**
+  - Drag blocks from the palette **or** pick up and drag existing blocks anywhere on the canvas to reorder, nest inside `func` / `if` / `elif` / `else` / `for` / `while` C-blocks, or un-nest back to top-level with live Droplet drop-slot highlights.
+  - Drop reporter/value blocks (`Operators`, `Logic`, `Sensing`, `Motion` reporters) directly into white input sockets, or click any socket to type GDScript inline.
+  - Drag any canvas block back over the left palette area to remove it (or select a block and press `Delete`, or right-click to `Duplicate` / `Delete`).
+- **Dark Mode, Window-Adjusted Viewport & Zoom:**
+  - Automatically matches Godot 4's active **Dark Mode** or **Light Mode** theme, HiDPI `editor_scale`, and `code_font_size`.
+  - Responsive split layout gives maximum viewport space to the block canvas, with interactive zoom controls (`− 100% +`, `Ctrl + Mouse Wheel`, `Ctrl + +` / `-` / `0`).
+- **Custom YAML Block Presets (`BDBC: True`) & Built-In GDScript Preset Packs:**
+  - Drop any number of `.yaml` / `.yml` preset files with `BDBC: True` into `addons/better_dot_blocks/config/` (or `config/presets/`).
+  - Ships with **9 PenguinMod/Scratch-to-GDScript 4.x preset packs** (`motion`, `looks`, `sound`, `events`, `control`, `sensing`, `operators`, `variables`, `lists` across `Node2D`, `CharacterBody2D`, `Node3D`, and `CharacterBody3D`), automatically filtered by the script's `extends` type or selectable via the palette filter dropdown.
+  - Friendly palette labels (such as `N2D move () steps`) display autofilled `[INPUT,10]` sockets in the menu and expand into real GDScript blocks on the canvas.
 
-## Installation & Usage
+## Custom YAML Config Format (`BDBC: True`)
 
-1. Copy `addons/better_dot_blocks/` into your Godot 4 project (or open this repository directly in Godot 4.3+).
-2. Enable **BetterDotBlocks** in **Project → Project Settings → Plugins**.
-3. Open any `.gd` file (for example, `res://examples/sample_player.gd`) in the **Script** tab.
-4. Click **Show Blocks** in the top `Script` toolbar to edit visually with blocks:
-   - Click a category in the top-left 2-column grid, then **click** or **drag-and-drop** any block onto the canvas (or onto a C-block's `+ Inside` target).
-   - Edit arguments directly inside the white rounded sockets, or use `↑`, `↓`, and `×` to reorder and remove blocks.
-5. Click **Show Text** at any time to switch back to Godot's native GDScript text editor with all edits synchronized.
+Create any `.yaml` file inside `addons/better_dot_blocks/config/`:
+
+```yaml
+BDBC: True
+
+Categories:
+  Motion Node2D:
+    N2D move () steps: position += ([INPUT,10]) * (Vector2.RIGHT.rotated(rotation))
+  Motion CharacterBody2D:
+    CB2D move () steps: |
+      velocity = ([INPUT,10]) * (Vector2.RIGHT.rotated(rotation))
+      move_and_slide()
+```
 
 ## Running Automated Verification
-
-With a Godot 4 binary on your machine:
 
 ```bash
 godot4 --headless --import

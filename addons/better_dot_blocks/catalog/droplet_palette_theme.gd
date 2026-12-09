@@ -1,7 +1,7 @@
 @tool
 class_name BetterDotBlocksPaletteTheme
 extends RefCounted
-## Single source of truth for Droplet palette colors and block geometry dimensions.
+## Single source of truth for Droplet dark/light theme colors, compact block geometry, and zoom scaling.
 
 const OUTPUT_COLOR: Color = Color("#81d4fa")
 const VARIABLES_COLOR: Color = Color("#90caf9")
@@ -10,85 +10,209 @@ const LOGIC_COLOR: Color = Color("#80cbc4")
 const OPERATORS_COLOR: Color = Color("#a5d6a7")
 const CONTROL_FLOW_COLOR: Color = Color("#ffcc80")
 const STRUCTURE_OR_RAW_COLOR: Color = Color("#cfd8dc")
+const COMMENT_BLOCK_COLOR: Color = Color("#d7dde2")
 
+const MOTION_CATEGORY_COLOR: Color = Color("#7cc0ff")
+const LOOKS_CATEGORY_COLOR: Color = Color("#c39ef3")
+const SOUND_CATEGORY_COLOR: Color = Color("#f49ac1")
+const EVENTS_CATEGORY_COLOR: Color = Color("#ffe082")
+const SENSING_CATEGORY_COLOR: Color = Color("#80deea")
+const LISTS_CATEGORY_COLOR: Color = Color("#ffab91")
+const PRESET_VARIABLES_COLOR: Color = Color("#ffb74d")
+
+# Light-theme surfaces (kept as constants for backwards compatibility and light mode)
 const SURFACE_WHITE_COLOR: Color = Color("#ffffff")
 const PALETTE_HOVER_SURFACE_COLOR: Color = Color("#f3f6f9")
-const PALETTE_UNSELECTED_TEXT_COLOR: Color = Color("#4a4a4a")
+const PALETTE_UNSELECTED_TEXT_COLOR: Color = Color("#444b54")
 const PALETTE_SELECTED_TEXT_COLOR: Color = Color("#ffffff")
-const PALETTE_DIVIDER_COLOR: Color = Color("#111111")
+const PALETTE_DIVIDER_COLOR: Color = Color("#22262c")
 const PANEL_BORDER_COLOR: Color = Color("#c8ccd0")
-
 const GUTTER_BACKGROUND_COLOR: Color = Color("#ebebeb")
-const GUTTER_TEXT_COLOR: Color = Color("#707070")
+const GUTTER_TEXT_COLOR: Color = Color("#6c737c")
 
-const BLOCK_TEXT_COLOR: Color = Color("#1b1f23")
+# Dark-theme surfaces matching Godot 4's default dark ScriptEditor
+const DARK_CANVAS_SURFACE_COLOR: Color = Color("#1d2229")
+const DARK_PALETTE_SURFACE_COLOR: Color = Color("#232831")
+const DARK_PALETTE_HOVER_SURFACE_COLOR: Color = Color("#2c333f")
+const DARK_UNSELECTED_TEXT_COLOR: Color = Color("#d7dee8")
+const DARK_DIVIDER_COLOR: Color = Color("#111419")
+const DARK_PANEL_BORDER_COLOR: Color = Color("#373f4c")
+const DARK_GUTTER_BACKGROUND_COLOR: Color = Color("#171b21")
+const DARK_GUTTER_TEXT_COLOR: Color = Color("#7d8694")
+
+const BLOCK_TEXT_COLOR: Color = Color("#15191e")
+const DARK_MODE_BLOCK_DIM_FRACTION: float = 0.08
+const DRAG_GHOST_GRAY_LIGHT_COLOR: Color = Color("#d5dade")
+const DRAG_GHOST_GRAY_DARK_COLOR: Color = Color("#353c47")
+
 const SOCKET_BACKGROUND_COLOR: Color = Color("#ffffff")
-const SOCKET_TEXT_COLOR: Color = Color("#111111")
-const SOCKET_PLACEHOLDER_COLOR: Color = Color("#8a949e")
-const SOCKET_BORDER_COLOR: Color = Color("#6b7c8c")
-const ACTIVE_CONTAINER_HIGHLIGHT_COLOR: Color = Color("#1565c0")
+const DARK_SOCKET_BACKGROUND_COLOR: Color = Color("#161a20")
+const SOCKET_TEXT_COLOR: Color = Color("#11151a")
+const DARK_SOCKET_TEXT_COLOR: Color = Color("#eef3f8")
+const SOCKET_PLACEHOLDER_COLOR: Color = Color("#7e8894")
+const DARK_SOCKET_PLACEHOLDER_COLOR: Color = Color("#748091")
+const SOCKET_BORDER_COLOR: Color = Color("#6c7d8e")
+const DARK_SOCKET_BORDER_COLOR: Color = Color("#4a5668")
+
+const ACTIVE_CONTAINER_HIGHLIGHT_COLOR: Color = Color("#2196f3")
+const DROP_HIGHLIGHT_BAR_COLOR: Color = Color("#ff9800")
+const DROP_SOCKET_HIGHLIGHT_COLOR: Color = Color("#ffab00")
+const TRASH_OVERLAY_COLOR: Color = Color(0.85, 0.22, 0.22, 0.18)
+const TRASH_BORDER_COLOR: Color = Color("#ef5350")
 const DROP_ZONE_HINT_BACKGROUND_COLOR: Color = Color(1.0, 1.0, 1.0, 0.55)
 
-const PALETTE_DEFAULT_WIDTH_PIXELS: int = 300
-const PALETTE_MINIMUM_WIDTH_PIXELS: int = 250
+# Window-adjusted viewport and palette proportions (Issue #5)
+const PALETTE_DEFAULT_WIDTH_PIXELS: int = 260
+const PALETTE_MINIMUM_WIDTH_PIXELS: int = 210
+const PALETTE_WIDTH_WINDOW_FRACTION: float = 0.23
 const CATEGORY_GRID_COLUMN_COUNT: int = 2
-const CATEGORY_CELL_HEIGHT_PIXELS: int = 30
-const CATEGORY_COLOR_BAR_WIDTH_PIXELS: int = 10
+const CATEGORY_CELL_HEIGHT_PIXELS: int = 28
+const CATEGORY_COLOR_BAR_WIDTH_PIXELS: int = 9
 const CATEGORY_CELL_GAP_PIXELS: int = 3
 const CATEGORY_DIVIDER_HEIGHT_PIXELS: int = 2
 
-const GUTTER_MINIMUM_WIDTH_PIXELS: int = 42
+# Compact Droplet geometry (Issue #4 & #8: tight text-height blocks without bulky chrome)
+const GUTTER_MINIMUM_WIDTH_PIXELS: int = 44
 const CANVAS_PADDING_PIXELS: int = 12
-const PALETTE_DRAWER_PADDING_PIXELS: int = 10
-const BLOCK_STACK_SPACING_PIXELS: int = 2
-const PALETTE_BLOCK_SPACING_PIXELS: int = 8
+const PALETTE_DRAWER_PADDING_PIXELS: int = 8
+const BLOCK_STACK_SPACING_PIXELS: int = 1
+const PALETTE_BLOCK_SPACING_PIXELS: int = 6
 
 const BEVEL_CLIP_PIXELS: float = 3.0
-const PUZZLE_TAB_OFFSET_PIXELS: float = 12.0
-const PUZZLE_TAB_WIDTH_PIXELS: float = 16.0
-const PUZZLE_TAB_HEIGHT_PIXELS: float = 5.0
-const PUZZLE_TAB_SLANT_PIXELS: float = 2.5
+const PUZZLE_TAB_OFFSET_PIXELS: float = 10.0
+const PUZZLE_TAB_WIDTH_PIXELS: float = 14.0
+const PUZZLE_TAB_HEIGHT_PIXELS: float = 4.0
+const PUZZLE_TAB_SLANT_PIXELS: float = 2.2
 
-const INDENT_SPINE_WIDTH_PIXELS: float = 20.0
-const INDENT_TONGUE_HEIGHT_PIXELS: float = 18.0
-const INDENT_MINIMUM_BODY_HEIGHT_PIXELS: float = 28.0
-const INDENT_MINIMUM_TONGUE_WIDTH_PIXELS: float = 120.0
+const INDENT_SPINE_WIDTH_PIXELS: float = 18.0
+const INDENT_TONGUE_HEIGHT_PIXELS: float = 14.0
+const INDENT_MINIMUM_BODY_HEIGHT_PIXELS: float = 22.0
+const INDENT_MINIMUM_TONGUE_WIDTH_PIXELS: float = 96.0
 
-const BLOCK_HORIZONTAL_PADDING_PIXELS: int = 10
-const BLOCK_VERTICAL_PADDING_PIXELS: int = 6
-const BLOCK_ELEMENT_GAP_PIXELS: int = 4
-const BLOCK_OUTLINE_WIDTH_PIXELS: float = 1.25
-const BLOCK_BORDER_DARKEN_FRACTION: float = 0.34
-const SELECTED_OUTLINE_WIDTH_PIXELS: float = 2.25
+const BLOCK_HORIZONTAL_PADDING_PIXELS: int = 6
+const BLOCK_VERTICAL_PADDING_PIXELS: int = 3
+const BLOCK_ELEMENT_GAP_PIXELS: int = 1
+const BLOCK_OUTLINE_WIDTH_PIXELS: float = 1.2
+const BLOCK_BORDER_DARKEN_FRACTION: float = 0.36
+const SELECTED_OUTLINE_WIDTH_PIXELS: float = 2.2
 
-const SOCKET_MINIMUM_WIDTH_PIXELS: int = 46
-const SOCKET_HORIZONTAL_PADDING_PIXELS: int = 6
-const SOCKET_VERTICAL_PADDING_PIXELS: int = 2
+const SOCKET_MINIMUM_WIDTH_PIXELS: int = 22
+const SOCKET_HORIZONTAL_PADDING_PIXELS: int = 4
+const SOCKET_VERTICAL_PADDING_PIXELS: int = 1
 const SOCKET_CORNER_RADIUS_PIXELS: int = 3
 const SOCKET_BORDER_WIDTH_PIXELS: int = 1
 const APPROXIMATE_CHARACTER_WIDTH_PIXELS: int = 8
 
-const CODE_FONT_SIZE_PIXELS: int = 13
-const CATEGORY_FONT_SIZE_PIXELS: int = 13
+const MAX_DROP_DISTANCE_PIXELS: float = 90.0
+const DROP_HIGHLIGHT_THICKNESS_PIXELS: float = 4.0
+
+const CODE_FONT_SIZE_PIXELS: int = 14
+const CATEGORY_FONT_SIZE_PIXELS: int = 12
 const ACTION_BUTTON_FONT_SIZE_PIXELS: int = 11
 
 
+static func scale_pixels(base_pixels: float, scale_fraction: float) -> float:
+	return base_pixels * maxf(0.5, scale_fraction)
+
+
+static func scale_integer_pixels(base_pixels: int, scale_fraction: float) -> int:
+	return maxi(1, int(roundf(float(base_pixels) * maxf(0.5, scale_fraction))))
+
+
+static func resolve_canvas_surface_color(is_dark_theme: bool) -> Color:
+	return DARK_CANVAS_SURFACE_COLOR if is_dark_theme else SURFACE_WHITE_COLOR
+
+
+static func resolve_palette_surface_color(is_dark_theme: bool) -> Color:
+	return DARK_PALETTE_SURFACE_COLOR if is_dark_theme else SURFACE_WHITE_COLOR
+
+
+static func resolve_palette_hover_color(is_dark_theme: bool) -> Color:
+	return DARK_PALETTE_HOVER_SURFACE_COLOR if is_dark_theme else PALETTE_HOVER_SURFACE_COLOR
+
+
+static func resolve_unselected_category_text_color(is_dark_theme: bool) -> Color:
+	return DARK_UNSELECTED_TEXT_COLOR if is_dark_theme else PALETTE_UNSELECTED_TEXT_COLOR
+
+
+static func resolve_divider_color(is_dark_theme: bool) -> Color:
+	return DARK_DIVIDER_COLOR if is_dark_theme else PALETTE_DIVIDER_COLOR
+
+
+static func resolve_panel_border_color(is_dark_theme: bool) -> Color:
+	return DARK_PANEL_BORDER_COLOR if is_dark_theme else PANEL_BORDER_COLOR
+
+
+static func resolve_gutter_background_color(is_dark_theme: bool) -> Color:
+	return DARK_GUTTER_BACKGROUND_COLOR if is_dark_theme else GUTTER_BACKGROUND_COLOR
+
+
+static func resolve_gutter_text_color(is_dark_theme: bool) -> Color:
+	return DARK_GUTTER_TEXT_COLOR if is_dark_theme else GUTTER_TEXT_COLOR
+
+
+static func resolve_socket_background_color(is_dark_theme: bool) -> Color:
+	return DARK_SOCKET_BACKGROUND_COLOR if is_dark_theme else SOCKET_BACKGROUND_COLOR
+
+
+static func resolve_socket_text_color(is_dark_theme: bool) -> Color:
+	return DARK_SOCKET_TEXT_COLOR if is_dark_theme else SOCKET_TEXT_COLOR
+
+
+static func resolve_socket_placeholder_color(is_dark_theme: bool) -> Color:
+	return DARK_SOCKET_PLACEHOLDER_COLOR if is_dark_theme else SOCKET_PLACEHOLDER_COLOR
+
+
+static func resolve_socket_border_color(is_dark_theme: bool) -> Color:
+	return DARK_SOCKET_BORDER_COLOR if is_dark_theme else SOCKET_BORDER_COLOR
+
+
+static func resolve_drag_ghost_color(is_dark_theme: bool) -> Color:
+	return DRAG_GHOST_GRAY_DARK_COLOR if is_dark_theme else DRAG_GHOST_GRAY_LIGHT_COLOR
+
+
+static func resolve_block_fill_color(category_id: String, is_dark_theme: bool = false) -> Color:
+	var base_color: Color = resolve_category_color(category_id)
+	if is_dark_theme:
+		return base_color.darkened(DARK_MODE_BLOCK_DIM_FRACTION)
+	return base_color
+
+
 static func resolve_category_color(category_id: String) -> Color:
-	match category_id:
-		"output":
-			return OUTPUT_COLOR
-		"variables":
-			return VARIABLES_COLOR
-		"functions":
-			return FUNCTIONS_COLOR
-		"logic":
-			return LOGIC_COLOR
-		"operators":
-			return OPERATORS_COLOR
-		"control_flow":
-			return CONTROL_FLOW_COLOR
-		_:
-			return STRUCTURE_OR_RAW_COLOR
+	var normalized_id: String = category_id.to_lower()
+	if normalized_id == "output":
+		return OUTPUT_COLOR
+	if normalized_id == "variables":
+		return VARIABLES_COLOR
+	if normalized_id == "functions":
+		return FUNCTIONS_COLOR
+	if normalized_id == "logic":
+		return LOGIC_COLOR
+	if normalized_id == "operators" or normalized_id.begins_with("operators_"):
+		return OPERATORS_COLOR
+	if normalized_id == "control_flow" or normalized_id.begins_with("control_"):
+		return CONTROL_FLOW_COLOR
+	if normalized_id == "comment":
+		return COMMENT_BLOCK_COLOR
+	return _resolve_preset_domain_color(normalized_id)
+
+
+static func _resolve_preset_domain_color(normalized_id: String) -> Color:
+	if normalized_id.begins_with("motion"):
+		return MOTION_CATEGORY_COLOR
+	if normalized_id.begins_with("looks"):
+		return LOOKS_CATEGORY_COLOR
+	if normalized_id.begins_with("sound"):
+		return SOUND_CATEGORY_COLOR
+	if normalized_id.begins_with("events"):
+		return EVENTS_CATEGORY_COLOR
+	if normalized_id.begins_with("sensing"):
+		return SENSING_CATEGORY_COLOR
+	if normalized_id.begins_with("lists"):
+		return LISTS_CATEGORY_COLOR
+	if normalized_id.begins_with("variables_"):
+		return PRESET_VARIABLES_COLOR
+	return STRUCTURE_OR_RAW_COLOR
 
 
 static func resolve_border_color(fill_color: Color) -> Color:

@@ -1,0 +1,72 @@
+BDBC: True
+# Events PenguinMod category (14 blocks, exact Events.txt order) converted to GDScript 4.x, same format as motion_blocks.yaml.
+# One entry per block per node-type category (4 x 14 = 56).
+# HAT BLOCKS -> null (they configure WHEN a script starts, not executable snippets): each comment names the closest Godot hookup
+#   (the signal to connect or the method to poll in). The loader wraps the nested children accordingly.
+# BROADCASTS: message-named groups - broadcast () calls get_tree().call_group("<message>", "on_broadcast"); 'When I receive ()'
+#   registers the node in that group and the loader names the wrapped method on_broadcast.
+
+Categories:
+  Events Node2D:
+    N2D always: null  # hat: run the children every frame - wrap them in _process (or a while-true body with await process_frame)
+    N2D broadcast (): get_tree().call_group("([INPUT,message1])", "on_broadcast")  # calls on_broadcast on every node in the message-named group (see header)
+    N2D broadcast () and wait: get_tree().call_group("([INPUT,message1])", "on_broadcast")  # call_group is synchronous = waits for non-yielding receivers (closest to Scratch's and-wait)
+    N2D when (): null  # hat: PenguinMod's condition hat - poll the condition each frame (e.g. in _physics_process) and run the children when it turns true
+    N2D when () > (): null  # hat: threshold hat (timer/loudness in Scratch) - poll the sensor each frame and run the children past the threshold
+    N2D when () key hit: null  # hat: children run when the key goes down THIS frame - track just-pressed keys in _input (Input.is_key_pressed alone reports the held state)
+    N2D when () key pressed: null  # hat: children run while the key is held - poll Input.is_key_pressed(KEY_*) each frame
+    N2D when backdrop switches to (): null  # hat: connect to the Stage hook's backdrop_changed signal and compare the name (backdrops live in the Stage meta, see looks_blocks.yaml)
+    N2D when blue flag clicked: null  # hat: PenguinMod's blue flag = the green flag (project start) - the loader connects the children to _ready
+    N2D When I receive (): null  # hat: register this node in the group named after the message; the loader names the wrapped method on_broadcast (see broadcast ())
+    N2D when javascript () === true: null  # hat: JS unavailable - closest alternative: poll an Expression-evaluated GDScript condition each frame
+    N2D when mouse is scrolled (): null  # hat: override _unhandled_input and match InputEventMouseButton with MOUSE_BUTTON_WHEEL_UP / MOUSE_BUTTON_WHEEL_DOWN for the chosen direction
+    N2D when stop sign clicked: null  # hat: editor-only concept in Scratch; closest alternative: run at scene exit (the node's tree_exited signal)
+    N2D when this sprite clicked: null  # hat: 2D - set input_pickable = true and connect the CanvasItem input_event signal; 3D - an Area3D input_event or a click raycast
+
+  Events CharacterBody2D:
+    CB2D always: null  # hat: run the children every frame - wrap them in _process (or a while-true body with await process_frame)
+    CB2D broadcast (): get_tree().call_group("([INPUT,message1])", "on_broadcast")  # calls on_broadcast on every node in the message-named group (see header)
+    CB2D broadcast () and wait: get_tree().call_group("([INPUT,message1])", "on_broadcast")  # call_group is synchronous = waits for non-yielding receivers (closest to Scratch's and-wait)
+    CB2D when (): null  # hat: PenguinMod's condition hat - poll the condition each frame (e.g. in _physics_process) and run the children when it turns true
+    CB2D when () > (): null  # hat: threshold hat (timer/loudness in Scratch) - poll the sensor each frame and run the children past the threshold
+    CB2D when () key hit: null  # hat: children run when the key goes down THIS frame - track just-pressed keys in _input (Input.is_key_pressed alone reports the held state)
+    CB2D when () key pressed: null  # hat: children run while the key is held - poll Input.is_key_pressed(KEY_*) each frame
+    CB2D when backdrop switches to (): null  # hat: connect to the Stage hook's backdrop_changed signal and compare the name (backdrops live in the Stage meta, see looks_blocks.yaml)
+    CB2D when blue flag clicked: null  # hat: PenguinMod's blue flag = the green flag (project start) - the loader connects the children to _ready
+    CB2D When I receive (): null  # hat: register this node in the group named after the message; the loader names the wrapped method on_broadcast (see broadcast ())
+    CB2D when javascript () === true: null  # hat: JS unavailable - closest alternative: poll an Expression-evaluated GDScript condition each frame
+    CB2D when mouse is scrolled (): null  # hat: override _unhandled_input and match InputEventMouseButton with MOUSE_BUTTON_WHEEL_UP / MOUSE_BUTTON_WHEEL_DOWN for the chosen direction
+    CB2D when stop sign clicked: null  # hat: editor-only concept in Scratch; closest alternative: run at scene exit (the node's tree_exited signal)
+    CB2D when this sprite clicked: null  # hat: 2D - set input_pickable = true and connect the CanvasItem input_event signal; 3D - an Area3D input_event or a click raycast
+
+  Events Node3D:
+    N3D always: null  # hat: run the children every frame - wrap them in _process (or a while-true body with await process_frame)
+    N3D broadcast (): get_tree().call_group("([INPUT,message1])", "on_broadcast")  # calls on_broadcast on every node in the message-named group (see header)
+    N3D broadcast () and wait: get_tree().call_group("([INPUT,message1])", "on_broadcast")  # call_group is synchronous = waits for non-yielding receivers (closest to Scratch's and-wait)
+    N3D when (): null  # hat: PenguinMod's condition hat - poll the condition each frame (e.g. in _physics_process) and run the children when it turns true
+    N3D when () > (): null  # hat: threshold hat (timer/loudness in Scratch) - poll the sensor each frame and run the children past the threshold
+    N3D when () key hit: null  # hat: children run when the key goes down THIS frame - track just-pressed keys in _input (Input.is_key_pressed alone reports the held state)
+    N3D when () key pressed: null  # hat: children run while the key is held - poll Input.is_key_pressed(KEY_*) each frame
+    N3D when backdrop switches to (): null  # hat: connect to the Stage hook's backdrop_changed signal and compare the name (backdrops live in the Stage meta, see looks_blocks.yaml)
+    N3D when blue flag clicked: null  # hat: PenguinMod's blue flag = the green flag (project start) - the loader connects the children to _ready
+    N3D When I receive (): null  # hat: register this node in the group named after the message; the loader names the wrapped method on_broadcast (see broadcast ())
+    N3D when javascript () === true: null  # hat: JS unavailable - closest alternative: poll an Expression-evaluated GDScript condition each frame
+    N3D when mouse is scrolled (): null  # hat: override _unhandled_input and match InputEventMouseButton with MOUSE_BUTTON_WHEEL_UP / MOUSE_BUTTON_WHEEL_DOWN for the chosen direction
+    N3D when stop sign clicked: null  # hat: editor-only concept in Scratch; closest alternative: run at scene exit (the node's tree_exited signal)
+    N3D when this sprite clicked: null  # hat: 2D - set input_pickable = true and connect the CanvasItem input_event signal; 3D - an Area3D input_event or a click raycast
+
+  Events CharacterBody3D:
+    CB3D always: null  # hat: run the children every frame - wrap them in _process (or a while-true body with await process_frame)
+    CB3D broadcast (): get_tree().call_group("([INPUT,message1])", "on_broadcast")  # calls on_broadcast on every node in the message-named group (see header)
+    CB3D broadcast () and wait: get_tree().call_group("([INPUT,message1])", "on_broadcast")  # call_group is synchronous = waits for non-yielding receivers (closest to Scratch's and-wait)
+    CB3D when (): null  # hat: PenguinMod's condition hat - poll the condition each frame (e.g. in _physics_process) and run the children when it turns true
+    CB3D when () > (): null  # hat: threshold hat (timer/loudness in Scratch) - poll the sensor each frame and run the children past the threshold
+    CB3D when () key hit: null  # hat: children run when the key goes down THIS frame - track just-pressed keys in _input (Input.is_key_pressed alone reports the held state)
+    CB3D when () key pressed: null  # hat: children run while the key is held - poll Input.is_key_pressed(KEY_*) each frame
+    CB3D when backdrop switches to (): null  # hat: connect to the Stage hook's backdrop_changed signal and compare the name (backdrops live in the Stage meta, see looks_blocks.yaml)
+    CB3D when blue flag clicked: null  # hat: PenguinMod's blue flag = the green flag (project start) - the loader connects the children to _ready
+    CB3D When I receive (): null  # hat: register this node in the group named after the message; the loader names the wrapped method on_broadcast (see broadcast ())
+    CB3D when javascript () === true: null  # hat: JS unavailable - closest alternative: poll an Expression-evaluated GDScript condition each frame
+    CB3D when mouse is scrolled (): null  # hat: override _unhandled_input and match InputEventMouseButton with MOUSE_BUTTON_WHEEL_UP / MOUSE_BUTTON_WHEEL_DOWN for the chosen direction
+    CB3D when stop sign clicked: null  # hat: editor-only concept in Scratch; closest alternative: run at scene exit (the node's tree_exited signal)
+    CB3D when this sprite clicked: null  # hat: 2D - set input_pickable = true and connect the CanvasItem input_event signal; 3D - an Area3D input_event or a click raycast
