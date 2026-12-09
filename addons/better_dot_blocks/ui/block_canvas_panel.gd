@@ -1,0 +1,401 @@
+@tool
+class_name BetterDotBlocksCanvasPanel
+extends PanelContainer
+## Line-numbered Droplet block canvas with synchronized left gutter, root drop zone, and target bar.
+
+signal template_dropped(template_id: String, target_container_node_id: int)
+signal socket_value_changed(node_id: int, socket_index: int, updated_text: String)
+signal container_target_toggled(node_id: int)
+signal target_reset_requested()
+signal block_move_requested(node_id: int, direction_offset: int)
+signal block_delete_requested(node_id: int)
+
+const STATUS_BAR_HEIGHT_PIXELS: int = 26
+const STATUS_BAR_HORIZONTAL_PADDING_PIXELS: int = 10
+const STATUS_BAR_BORDER_WIDTH_PIXELS: int = 1
+const STATUS_BAR_ACTIVE_LEFT_BAR_PIXELS: int = 4
+const STATUS_BAR_ACTIVE_TINT_ALPHA_FRACTION: float = 0.10
+
+const TOP_LEVEL_TARGET_TEXT: String = "Target: Top-level script"
+const NESTED_TARGET_TEXT: String = "Target: Nested block (Click to reset to top-level)"
+
+const FIRST_LINE_NUMBER_TEXT: String = "1"
+const GUTTER_BORDER_WIDTH_PIXELS: float = 1.0
+const GUTTER_HORIZONTAL_PADDING_PIXELS: float = 6.0
+const MINIMUM_GUTTER_TEXT_WIDTH_PIXELS: float = 1.0
+const EMPTY_GUTTER_HEADER_HALF_HEIGHT_PIXELS: float = 14.0
+const BASELINE_CENTER_FRACTION: float = 0.5
+const BLANK_LINE_SPACER_HEIGHT_PIXELS: float = 14.0
+
+
+class LineNumberGutter extends Control:
+	var _markers: Array[BetterDotBlocksBlockWidget.LineNumberMarker] = []
+	var _code_font: SystemFont = BetterDotBlocksBlockWidget.create_monospace_font()
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(
+			float(BetterDotBlocksPaletteTheme.GUTTER_MINIMUM_WIDTH_PIXELS),
+			0.0
+		)
+		size_flags_vertical = Control.SIZE_EXPAND_FILL
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func set_line_markers(
+		updated_markers: Array[BetterDotBlocksBlockWidget.LineNumberMarker]
+	) -> void:
+		_markers = updated_markers
+		queue_redraw()
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), BetterDotBlocksPaletteTheme.GUTTER_BACKGROUND_COLOR)
+		var divider_horizontal_pixels: float = size.x - (
+			GUTTER_BORDER_WIDTH_PIXELS * BASELINE_CENTER_FRACTION
+		)
+		draw_line(
+			Vector2(divider_horizontal_pixels, 0.0),
+			Vector2(divider_horizontal_pixels, size.y),
+			BetterDotBlocksPaletteTheme.PANEL_BORDER_COLOR,
+			GUTTER_BORDER_WIDTH_PIXELS
+		)
+		if _markers.is_empty():
+			var first_center_pixels: float = (
+				float(BetterDotBlocksPaletteTheme.CANVAS_PADDING_PIXELS)
+				+ EMPTY_GUTTER_HEADER_HALF_HEIGHT_PIXELS
+			)
+			_draw_centered_line_label(FIRST_LINE_NUMBER_TEXT, first_center_pixels)
+			return
+		for marker: BetterDotBlocksBlockWidget.LineNumberMarker in _markers:
+			var local_center_pixels: float = (
+				marker.vertical_center_global_pixels - global_position.y
+			)
+			_draw_centered_line_label(str(marker.line_number), local_center_pixels)
+
+	func _draw_centered_line_label(
+		line_text: String,
+		vertical_center_pixels: float
+	) -> void:
+		var font_size_pixels: int = BetterDotBlocksPaletteTheme.CODE_FONT_SIZE_PIXELS
+		var ascent_pixels: float = _code_font.get_ascent(font_size_pixels)
+		var descent_pixels: float = _code_font.get_descent(font_size_pixels)
+		var baseline_vertical_pixels: float = (
+			vertical_center_pixels
+			+ ((ascent_pixels - descent_pixels) * BASELINE_CENTER_FRACTION)
+		)
+		var total_horizontal_padding_pixels: float = (
+			GUTTER_HORIZONTAL_PADDING_PIXELS + GUTTER_HORIZONTAL_PADDING_PIXELS
+		)
+		var available_width_pixels: float = maxf(
+			MINIMUM_GUTTER_TEXT_WIDTH_PIXELS,
+			size.x - total_horizontal_padding_pixels
+		)
+		draw_string(
+			_code_font,
+			Vector2(GUTTER_HORIZONTAL_PADDING_PIXELS, baseline_vertical_pixels),
+			line_text,
+			HORIZONTAL_ALIGNMENT_RIGHT,
+			available_width_pixels,
+			font_size_pixels,
+			BetterDotBlocksPaletteTheme.GUTTER_TEXT_COLOR
+		)
+
+
+class CanvasRootDropZone extends MarginContainer:
+	signal root_template_dropped(template_id: String)
+
+	func _init() -> void:
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		size_flags_vertical = Control.SIZE_EXPAND_FILL
+		mouse_filter = Control.MOUSE_FILTER_PASS
+		var padding_pixels: int = BetterDotBlocksPaletteTheme.CANVAS_PADDING_PIXELS
+		add_theme_constant_override("margin_left", padding_pixels)
+		add_theme_constant_override("margin_right", padding_pixels)
+		add_theme_constant_override("margin_top", padding_pixels)
+		add_theme_constant_override("margin_bottom", padding_pixels)
+
+	func _can_drop_data(_at_position: Vector2, drag_data: Variant) -> bool:
+		return BetterDotBlocksBlockWidget.is_palette_template_drag_data(drag_data)
+
+	func _drop_data(at_position: Vector2, drag_data: Variant) -> void:
+		if not _can_drop_data(at_position, drag_data):
+			return
+		var dropped_template_id: String = BetterDotBlocksBlockWidget.extract_dragged_template_id(
+			drag_data
+		)
+		root_template_dropped.emit(dropped_template_id)
+
+
+class CanvasLayoutControls extends RefCounted:
+	var status_button: Button = null
+	var scroll_area: ScrollContainer = null
+	var gutter: LineNumberGutter = null
+	var root_drop_zone: CanvasRootDropZone = null
+	var block_stack: VBoxContainer = null
+	var root_widgets: Array[BetterDotBlocksBlockWidget] = []
+
+
+var _layout: CanvasLayoutControls = CanvasLayoutControls.new()
+var _serializer: BetterDotBlocksGdscriptSerializer = BetterDotBlocksGdscriptSerializer.new()
+var _is_nested_target_active: bool = false
+
+
+func _init() -> void:
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mouse_filter = Control.MOUSE_FILTER_PASS
+	_apply_canvas_surface_style()
+	_build_canvas_layout()
+	_update_target_status_strip(BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID)
+
+
+func render_document_blocks(
+	root_blocks: Array[BetterDotBlocksNode],
+	selected_container_node_id: int
+) -> void:
+	_serializer.assign_line_numbers_only(root_blocks)
+	_update_target_status_strip(selected_container_node_id)
+	_clear_block_stack()
+
+	if _layout.block_stack == null:
+		return
+	var block_stack: VBoxContainer = _layout.block_stack
+	for block_node: BetterDotBlocksNode in root_blocks:
+		if block_node.structure.is_blank_line:
+			block_stack.add_child(_create_blank_line_spacer())
+			continue
+		var block_widget: BetterDotBlocksBlockWidget = _create_root_block_widget(
+			block_node,
+			selected_container_node_id
+		)
+		_layout.root_widgets.append(block_widget)
+		block_stack.add_child(block_widget)
+
+	_schedule_gutter_refresh()
+
+
+func refresh_line_numbers(root_blocks: Array[BetterDotBlocksNode]) -> void:
+	_serializer.assign_line_numbers_only(root_blocks)
+	_schedule_gutter_refresh()
+
+
+func get_root_block_widgets() -> Array[BetterDotBlocksBlockWidget]:
+	return _layout.root_widgets
+
+
+func _can_drop_data(_at_position: Vector2, drag_data: Variant) -> bool:
+	return BetterDotBlocksBlockWidget.is_palette_template_drag_data(drag_data)
+
+
+func _drop_data(at_position: Vector2, drag_data: Variant) -> void:
+	if not _can_drop_data(at_position, drag_data):
+		return
+	var dropped_template_id: String = BetterDotBlocksBlockWidget.extract_dragged_template_id(
+		drag_data
+	)
+	_handle_root_template_dropped(dropped_template_id)
+
+
+func _apply_canvas_surface_style() -> void:
+	var surface_style: StyleBoxFlat = StyleBoxFlat.new()
+	surface_style.bg_color = BetterDotBlocksPaletteTheme.SURFACE_WHITE_COLOR
+	add_theme_stylebox_override("panel", surface_style)
+
+
+func _build_canvas_layout() -> void:
+	var outer_column: VBoxContainer = VBoxContainer.new()
+	outer_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	outer_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer_column.add_theme_constant_override("separation", 0)
+	add_child(outer_column)
+
+	var status_button: Button = _create_status_strip_button()
+	outer_column.add_child(status_button)
+	_layout.status_button = status_button
+
+	var scroll_area: ScrollContainer = ScrollContainer.new()
+	scroll_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer_column.add_child(scroll_area)
+	_layout.scroll_area = scroll_area
+
+	var editor_columns: HBoxContainer = HBoxContainer.new()
+	editor_columns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	editor_columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	editor_columns.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	editor_columns.add_theme_constant_override("separation", 0)
+	scroll_area.add_child(editor_columns)
+
+	_populate_editor_columns(editor_columns)
+
+
+func _populate_editor_columns(editor_columns: HBoxContainer) -> void:
+	var gutter: LineNumberGutter = LineNumberGutter.new()
+	editor_columns.add_child(gutter)
+	_layout.gutter = gutter
+
+	var root_drop_zone: CanvasRootDropZone = CanvasRootDropZone.new()
+	root_drop_zone.root_template_dropped.connect(_handle_root_template_dropped)
+	editor_columns.add_child(root_drop_zone)
+	_layout.root_drop_zone = root_drop_zone
+
+	var block_stack: VBoxContainer = VBoxContainer.new()
+	block_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	block_stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	block_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	block_stack.add_theme_constant_override(
+		"separation",
+		BetterDotBlocksPaletteTheme.BLOCK_STACK_SPACING_PIXELS
+	)
+	block_stack.sort_children.connect(_refresh_gutter_markers)
+	root_drop_zone.add_child(block_stack)
+	_layout.block_stack = block_stack
+
+
+func _create_status_strip_button() -> Button:
+	var status_button: Button = Button.new()
+	status_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	status_button.focus_mode = Control.FOCUS_NONE
+	status_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status_button.custom_minimum_size = Vector2(0.0, float(STATUS_BAR_HEIGHT_PIXELS))
+	status_button.add_theme_font_size_override(
+		"font_size",
+		BetterDotBlocksPaletteTheme.ACTION_BUTTON_FONT_SIZE_PIXELS
+	)
+	status_button.pressed.connect(_handle_status_strip_pressed)
+	return status_button
+
+
+func _update_target_status_strip(selected_container_node_id: int) -> void:
+	_is_nested_target_active = (
+		selected_container_node_id != BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
+	)
+	if _layout.status_button == null:
+		return
+	var status_button: Button = _layout.status_button
+	status_button.text = (
+		NESTED_TARGET_TEXT
+		if _is_nested_target_active
+		else TOP_LEVEL_TARGET_TEXT
+	)
+	status_button.mouse_default_cursor_shape = (
+		Control.CURSOR_POINTING_HAND
+		if _is_nested_target_active
+		else Control.CURSOR_ARROW
+	)
+	_apply_status_strip_styles(status_button, _is_nested_target_active)
+
+
+func _apply_status_strip_styles(status_button: Button, is_nested_active: bool) -> void:
+	var strip_style: StyleBoxFlat = _build_status_strip_stylebox(is_nested_active)
+	status_button.add_theme_stylebox_override("normal", strip_style)
+	status_button.add_theme_stylebox_override("hover", strip_style)
+	status_button.add_theme_stylebox_override("pressed", strip_style)
+
+	var text_color: Color = (
+		BetterDotBlocksPaletteTheme.ACTIVE_CONTAINER_HIGHLIGHT_COLOR
+		if is_nested_active
+		else BetterDotBlocksPaletteTheme.PALETTE_UNSELECTED_TEXT_COLOR
+	)
+	status_button.add_theme_color_override("font_color", text_color)
+	status_button.add_theme_color_override("font_hover_color", text_color)
+	status_button.add_theme_color_override("font_pressed_color", text_color)
+
+
+func _build_status_strip_stylebox(is_nested_active: bool) -> StyleBoxFlat:
+	var strip_style: StyleBoxFlat = StyleBoxFlat.new()
+	strip_style.content_margin_left = STATUS_BAR_HORIZONTAL_PADDING_PIXELS
+	strip_style.content_margin_right = STATUS_BAR_HORIZONTAL_PADDING_PIXELS
+	strip_style.border_width_bottom = STATUS_BAR_BORDER_WIDTH_PIXELS
+	strip_style.border_color = BetterDotBlocksPaletteTheme.PANEL_BORDER_COLOR
+	if is_nested_active:
+		var highlight_color: Color = BetterDotBlocksPaletteTheme.ACTIVE_CONTAINER_HIGHLIGHT_COLOR
+		strip_style.bg_color = BetterDotBlocksPaletteTheme.SURFACE_WHITE_COLOR.lerp(
+			highlight_color,
+			STATUS_BAR_ACTIVE_TINT_ALPHA_FRACTION
+		)
+		strip_style.border_width_left = STATUS_BAR_ACTIVE_LEFT_BAR_PIXELS
+		strip_style.border_color = highlight_color
+		return strip_style
+	strip_style.bg_color = BetterDotBlocksPaletteTheme.PALETTE_HOVER_SURFACE_COLOR
+	return strip_style
+
+
+func _create_root_block_widget(
+	block_node: BetterDotBlocksNode,
+	selected_container_node_id: int
+) -> BetterDotBlocksBlockWidget:
+	var block_widget: BetterDotBlocksBlockWidget = BetterDotBlocksBlockWidget.new()
+	block_widget.configure_for_canvas_node(block_node, selected_container_node_id)
+	block_widget.socket_edited.connect(_handle_widget_socket_edited)
+	block_widget.container_target_toggled.connect(_handle_widget_target_toggled)
+	block_widget.move_requested.connect(_handle_widget_move_requested)
+	block_widget.delete_requested.connect(_handle_widget_delete_requested)
+	block_widget.template_dropped_into_container.connect(_handle_container_template_dropped)
+	block_widget.resized.connect(_schedule_gutter_refresh)
+	return block_widget
+
+
+func _create_blank_line_spacer() -> Control:
+	var blank_spacer: Control = Control.new()
+	blank_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	blank_spacer.custom_minimum_size = Vector2(0.0, BLANK_LINE_SPACER_HEIGHT_PIXELS)
+	return blank_spacer
+
+
+func _schedule_gutter_refresh() -> void:
+	_refresh_gutter_markers()
+	if is_inside_tree():
+		call_deferred("_refresh_gutter_markers")
+
+
+func _refresh_gutter_markers() -> void:
+	if _layout.gutter == null:
+		return
+	var collected_markers: Array[BetterDotBlocksBlockWidget.LineNumberMarker] = []
+	for root_widget: BetterDotBlocksBlockWidget in _layout.root_widgets:
+		if not is_instance_valid(root_widget):
+			continue
+		root_widget.collect_line_markers(collected_markers)
+	var gutter: LineNumberGutter = _layout.gutter
+	gutter.set_line_markers(collected_markers)
+
+
+func _handle_status_strip_pressed() -> void:
+	if _is_nested_target_active:
+		target_reset_requested.emit()
+
+
+func _handle_root_template_dropped(template_id: String) -> void:
+	template_dropped.emit(
+		template_id,
+		BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
+	)
+
+
+func _handle_container_template_dropped(template_id: String, container_node_id: int) -> void:
+	template_dropped.emit(template_id, container_node_id)
+
+
+func _handle_widget_socket_edited(node_id: int, socket_index: int, updated_text: String) -> void:
+	socket_value_changed.emit(node_id, socket_index, updated_text)
+
+
+func _handle_widget_target_toggled(node_id: int) -> void:
+	container_target_toggled.emit(node_id)
+
+
+func _handle_widget_move_requested(node_id: int, direction_offset: int) -> void:
+	block_move_requested.emit(node_id, direction_offset)
+
+
+func _handle_widget_delete_requested(node_id: int) -> void:
+	block_delete_requested.emit(node_id)
+
+
+func _clear_block_stack() -> void:
+	_layout.root_widgets.clear()
+	if _layout.block_stack == null:
+		return
+	var block_stack: VBoxContainer = _layout.block_stack
+	for existing_child: Node in block_stack.get_children():
+		block_stack.remove_child(existing_child)
+		existing_child.queue_free()

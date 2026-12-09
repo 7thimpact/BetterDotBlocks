@@ -1,0 +1,9 @@
+# Godot 4+ generated project cache and imports
+.godot/
+
+# Export presets with local paths/credentials
+export_presets.cfg
+
+# OS metadata
+.DS_Store
+Thumbs.db

@@ -1,0 +1,211 @@
+@tool
+class_name BetterDotBlocksGdscriptParser
+extends RefCounted
+## Parses indentation-structured GDScript source code into BetterDotBlocksNode trees.
+
+const TAB_WIDTH_COLUMNS: int = 4
+
+
+class LogicalChunk extends RefCounted:
+	var is_blank_line: bool = false
+	var indentation_columns: int = 0
+	var statement_text: String = ""
+
+
+class IndentFrame extends RefCounted:
+	var indentation_columns: int = 0
+	var target_blocks: Array[BetterDotBlocksNode] = []
+
+
+class ParseResult extends RefCounted:
+	var root_blocks: Array[BetterDotBlocksNode] = []
+	var highest_node_id: int = 0
+
+
+var _classifier: BetterDotBlocksGdscriptClassifier = BetterDotBlocksGdscriptClassifier.new()
+var _serializer: BetterDotBlocksGdscriptSerializer = BetterDotBlocksGdscriptSerializer.new()
+
+
+func parse_source(
+	source_code: String,
+	catalog: BetterDotBlocksPaletteCatalog,
+	starting_node_id: int = 1
+) -> ParseResult:
+	var result: ParseResult = ParseResult.new()
+	result.highest_node_id = starting_node_id - 1
+	if source_code.is_empty():
+		return result
+
+	var logical_chunks: Array[LogicalChunk] = _collect_logical_chunks(source_code)
+	_build_block_hierarchy(logical_chunks, catalog, result)
+	_serializer.assign_line_numbers_only(result.root_blocks)
+	return result
+
+
+func _collect_logical_chunks(source_code: String) -> Array[LogicalChunk]:
+	var normalized_source: String = source_code.replace("\r\n", "\n").replace("\r", "\n")
+	var physical_lines: PackedStringArray = normalized_source.split("\n")
+	var chunks: Array[LogicalChunk] = []
+	var line_index: int = 0
+	while line_index < physical_lines.size():
+		var current_line: String = physical_lines[line_index]
+		if current_line.strip_edges().is_empty():
+			chunks.append(_create_blank_chunk())
+			line_index += 1
+			continue
+		var consumed_count: int = _append_merged_chunk(physical_lines, line_index, chunks)
+		line_index += consumed_count
+	return chunks
+
+
+func _create_blank_chunk() -> LogicalChunk:
+	var blank_chunk: LogicalChunk = LogicalChunk.new()
+	blank_chunk.is_blank_line = true
+	return blank_chunk
+
+
+func _append_merged_chunk(
+	physical_lines: PackedStringArray,
+	start_index: int,
+	chunks: Array[LogicalChunk]
+) -> int:
+	var first_line: String = physical_lines[start_index]
+	var chunk: LogicalChunk = LogicalChunk.new()
+	chunk.indentation_columns = _measure_indentation_columns(first_line)
+	var trimmed_first_line: String = _strip_leading_indentation(first_line)
+
+	var accumulated_lines: PackedStringArray = PackedStringArray([trimmed_first_line])
+	var bracket_balance: int = _measure_line_bracket_delta(trimmed_first_line)
+	var has_backslash_continuation: bool = trimmed_first_line.ends_with("\\")
+	var consumed_lines: int = 1
+
+	while (bracket_balance > 0 or has_backslash_continuation) and (start_index + consumed_lines) < physical_lines.size():
+		var continuation_line: String = physical_lines[start_index + consumed_lines]
+		accumulated_lines.append(continuation_line)
+		bracket_balance += _measure_line_bracket_delta(continuation_line)
+		has_backslash_continuation = continuation_line.strip_edges().ends_with("\\")
+		consumed_lines += 1
+
+	chunk.statement_text = "\n".join(accumulated_lines)
+	chunks.append(chunk)
+	return consumed_lines
+
+
+func _build_block_hierarchy(
+	chunks: Array[LogicalChunk],
+	catalog: BetterDotBlocksPaletteCatalog,
+	result: ParseResult
+) -> void:
+	var root_frame: IndentFrame = IndentFrame.new()
+	root_frame.indentation_columns = 0
+	root_frame.target_blocks = result.root_blocks
+	var frame_stack: Array[IndentFrame] = [root_frame]
+	var pending_blank_count: int = 0
+
+	for chunk_index in range(chunks.size()):
+		var chunk: LogicalChunk = chunks[chunk_index]
+		if chunk.is_blank_line:
+			pending_blank_count += 1
+			continue
+
+		_unwind_frames_to_columns(frame_stack, chunk.indentation_columns)
+		var active_target: Array[BetterDotBlocksNode] = frame_stack[frame_stack.size() - 1].target_blocks
+		_flush_blank_lines(pending_blank_count, active_target, result)
+		pending_blank_count = 0
+
+		var has_indented_children: bool = _next_non_blank_is_more_indented(chunks, chunk_index, chunk.indentation_columns)
+		result.highest_node_id += 1
+		var block_node: BetterDotBlocksNode = _classifier.classify_statement(
+			result.highest_node_id,
+			chunk.statement_text,
+			has_indented_children,
+			catalog
+		)
+		active_target.append(block_node)
+		if block_node.structure.has_indent_body:
+			_push_child_frame(frame_stack, chunk.indentation_columns, block_node)
+
+	_flush_blank_lines(pending_blank_count, result.root_blocks, result)
+
+
+func _unwind_frames_to_columns(frame_stack: Array[IndentFrame], current_columns: int) -> void:
+	while frame_stack.size() > 1 and current_columns < frame_stack[frame_stack.size() - 1].indentation_columns:
+		frame_stack.pop_back()
+
+
+func _push_child_frame(
+	frame_stack: Array[IndentFrame],
+	parent_columns: int,
+	compound_node: BetterDotBlocksNode
+) -> void:
+	var child_frame: IndentFrame = IndentFrame.new()
+	child_frame.indentation_columns = parent_columns + 1
+	child_frame.target_blocks = compound_node.structure.child_blocks
+	frame_stack.append(child_frame)
+
+
+func _flush_blank_lines(
+	blank_count: int,
+	target_blocks: Array[BetterDotBlocksNode],
+	result: ParseResult
+) -> void:
+	for _blank_offset in range(blank_count):
+		result.highest_node_id += 1
+		var blank_node: BetterDotBlocksNode = BetterDotBlocksNode.new()
+		blank_node.identity.node_id = result.highest_node_id
+		blank_node.identity.template_id = BetterDotBlocksPaletteCatalog.TEMPLATE_BLANK_LINE
+		blank_node.identity.category_id = BetterDotBlocksPaletteCatalog.CATEGORY_STRUCTURE
+		blank_node.structure.is_blank_line = true
+		target_blocks.append(blank_node)
+
+
+func _next_non_blank_is_more_indented(
+	chunks: Array[LogicalChunk],
+	current_index: int,
+	current_columns: int
+) -> bool:
+	for lookahead_index in range(current_index + 1, chunks.size()):
+		var candidate_chunk: LogicalChunk = chunks[lookahead_index]
+		if candidate_chunk.is_blank_line:
+			continue
+		return candidate_chunk.indentation_columns > current_columns
+	return false
+
+
+func _measure_indentation_columns(raw_line: String) -> int:
+	var measured_columns: int = 0
+	for character_index in range(raw_line.length()):
+		var current_character: String = raw_line[character_index]
+		if current_character == "\t":
+			measured_columns += TAB_WIDTH_COLUMNS
+			continue
+		if current_character == " ":
+			measured_columns += 1
+			continue
+		break
+	return measured_columns
+
+
+func _strip_leading_indentation(raw_line: String) -> String:
+	var start_index: int = 0
+	while start_index < raw_line.length() and (raw_line[start_index] == "\t" or raw_line[start_index] == " "):
+		start_index += 1
+	return raw_line.substr(start_index)
+
+
+func _measure_line_bracket_delta(line_text: String) -> int:
+	var delta: int = 0
+	var active_quote: String = ""
+	for character_index in range(line_text.length()):
+		var current_character: String = line_text[character_index]
+		active_quote = BetterDotBlocksGdscriptClassifier._advance_quote_state(
+			line_text,
+			character_index,
+			active_quote
+		)
+		if not active_quote.is_empty():
+			continue
+		if current_character == "#":
+			break
+		delta += BetterDotBlocksGdscriptClassifier._bracket_delta(current_character)
+	return delta

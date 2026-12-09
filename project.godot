@@ -1,0 +1,14 @@
+; Engine configuration file.
+; Compatible with Godot 4.3+ through 4.7+.
+
+config_version=5
+
+[application]
+
+config/name="BetterDotBlocks"
+config/description="Droplet-inspired block and native GDScript dual-mode editor plugin for Godot 4."
+config/features=PackedStringArray("4.3")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/better_dot_blocks/plugin.cfg")

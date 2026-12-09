@@ -1,0 +1,255 @@
+@tool
+class_name BetterDotBlocksWorkspaceView
+extends HSplitContainer
+## Split-pane Droplet workspace pairing the 2-column category palette with the line-numbered canvas.
+
+signal blocks_modified()
+
+
+class WorkspaceChildControls extends RefCounted:
+	var palette_column: VBoxContainer = null
+	var category_header: BetterDotBlocksCategoryHeader = null
+	var palette_drawer: BetterDotBlocksPaletteDrawer = null
+	var canvas_panel: BetterDotBlocksCanvasPanel = null
+
+
+var _controls: WorkspaceChildControls = WorkspaceChildControls.new()
+var _tree_editor: BetterDotBlocksTreeEditor = BetterDotBlocksTreeEditor.new()
+## Nullable until initialize_workspace binds the plugin's shared workspace state and catalog.
+var _workspace_state: BetterDotBlocksWorkspaceState = null
+var _palette_catalog: BetterDotBlocksPaletteCatalog = null
+
+
+func _init() -> void:
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	split_offset = BetterDotBlocksPaletteTheme.PALETTE_DEFAULT_WIDTH_PIXELS
+	_build_split_columns()
+
+
+func initialize_workspace(
+	workspace_state: BetterDotBlocksWorkspaceState,
+	palette_catalog: BetterDotBlocksPaletteCatalog
+) -> void:
+	_workspace_state = workspace_state
+	_palette_catalog = palette_catalog
+	if _workspace_state == null or _palette_catalog == null:
+		return
+
+	var current_categories: Array[BetterDotBlocksPaletteCategory] = (
+		_workspace_state.palette.categories
+	)
+	if current_categories.is_empty():
+		_palette_catalog.populate_workspace_palette(_workspace_state)
+
+	var active_categories: Array[BetterDotBlocksPaletteCategory] = (
+		_workspace_state.palette.categories
+	)
+	var selected_category_id: String = _workspace_state.palette.selected_category_id
+	if _controls.category_header != null:
+		var category_header: BetterDotBlocksCategoryHeader = _controls.category_header
+		category_header.configure_categories(active_categories, selected_category_id)
+	_display_category_templates(selected_category_id)
+	refresh_document_view()
+
+
+func refresh_document_view() -> void:
+	if _workspace_state == null or _controls.canvas_panel == null:
+		return
+	_clear_missing_selected_container()
+	var root_blocks: Array[BetterDotBlocksNode] = _workspace_state.document.root_blocks
+	var selected_container_id: int = _workspace_state.document.selected_container_node_id
+	var canvas_panel: BetterDotBlocksCanvasPanel = _controls.canvas_panel
+	canvas_panel.render_document_blocks(root_blocks, selected_container_id)
+
+
+func get_category_header() -> BetterDotBlocksCategoryHeader:
+	return _controls.category_header
+
+
+func get_palette_drawer() -> BetterDotBlocksPaletteDrawer:
+	return _controls.palette_drawer
+
+
+func get_canvas_panel() -> BetterDotBlocksCanvasPanel:
+	return _controls.canvas_panel
+
+
+func _build_split_columns() -> void:
+	var palette_column: VBoxContainer = VBoxContainer.new()
+	palette_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	palette_column.custom_minimum_size = Vector2(
+		float(BetterDotBlocksPaletteTheme.PALETTE_MINIMUM_WIDTH_PIXELS),
+		0.0
+	)
+	palette_column.add_theme_constant_override("separation", 0)
+	add_child(palette_column)
+	_controls.palette_column = palette_column
+
+	var category_header: BetterDotBlocksCategoryHeader = BetterDotBlocksCategoryHeader.new()
+	category_header.category_selected.connect(_handle_category_selected)
+	palette_column.add_child(category_header)
+	_controls.category_header = category_header
+
+	var palette_drawer: BetterDotBlocksPaletteDrawer = BetterDotBlocksPaletteDrawer.new()
+	palette_drawer.template_activated.connect(_handle_palette_template_activated)
+	palette_column.add_child(palette_drawer)
+	_controls.palette_drawer = palette_drawer
+
+	var canvas_panel: BetterDotBlocksCanvasPanel = _create_canvas_panel()
+	add_child(canvas_panel)
+	_controls.canvas_panel = canvas_panel
+
+
+func _create_canvas_panel() -> BetterDotBlocksCanvasPanel:
+	var canvas_panel: BetterDotBlocksCanvasPanel = BetterDotBlocksCanvasPanel.new()
+	canvas_panel.template_dropped.connect(_handle_canvas_template_dropped)
+	canvas_panel.socket_value_changed.connect(_handle_socket_value_changed)
+	canvas_panel.container_target_toggled.connect(_handle_container_target_toggled)
+	canvas_panel.target_reset_requested.connect(_handle_target_reset_requested)
+	canvas_panel.block_move_requested.connect(_handle_block_move_requested)
+	canvas_panel.block_delete_requested.connect(_handle_block_delete_requested)
+	return canvas_panel
+
+
+func _display_category_templates(category_id: String) -> void:
+	if _palette_catalog == null or _controls.palette_drawer == null:
+		return
+	var category_templates: Array[BetterDotBlocksTemplate] = (
+		_palette_catalog.list_templates_for_category(category_id)
+	)
+	var palette_drawer: BetterDotBlocksPaletteDrawer = _controls.palette_drawer
+	palette_drawer.show_templates(category_templates)
+
+
+func _handle_category_selected(category_id: String) -> void:
+	if _workspace_state != null:
+		_workspace_state.palette.selected_category_id = category_id
+	_display_category_templates(category_id)
+
+
+func _handle_palette_template_activated(template_id: String) -> void:
+	_insert_template_by_id(
+		template_id,
+		BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
+	)
+
+
+func _handle_canvas_template_dropped(
+	template_id: String,
+	target_container_node_id: int
+) -> void:
+	_insert_template_by_id(template_id, target_container_node_id)
+
+
+func _insert_template_by_id(
+	template_id: String,
+	target_container_node_id: int
+) -> void:
+	if _workspace_state == null or _palette_catalog == null:
+		return
+	var selected_template: BetterDotBlocksTemplate = _palette_catalog.find_template_by_id(
+		template_id
+	)
+	if selected_template == null:
+		return
+	var inserted_node: BetterDotBlocksNode = _tree_editor.insert_template_into_workspace(
+		_workspace_state,
+		selected_template,
+		target_container_node_id
+	)
+	if inserted_node == null:
+		return
+	refresh_document_view()
+	blocks_modified.emit()
+
+
+func _handle_socket_value_changed(
+	node_id: int,
+	socket_index: int,
+	updated_text: String
+) -> void:
+	if _workspace_state == null:
+		return
+	var has_updated_socket: bool = _tree_editor.update_socket_value(
+		_workspace_state,
+		node_id,
+		socket_index,
+		updated_text
+	)
+	if not has_updated_socket:
+		return
+	if _controls.canvas_panel != null:
+		var canvas_panel: BetterDotBlocksCanvasPanel = _controls.canvas_panel
+		canvas_panel.refresh_line_numbers(_workspace_state.document.root_blocks)
+	blocks_modified.emit()
+
+
+func _handle_container_target_toggled(node_id: int) -> void:
+	if _workspace_state == null:
+		return
+	var current_target_id: int = _workspace_state.document.selected_container_node_id
+	var is_same_target: bool = current_target_id == node_id
+	_workspace_state.document.selected_container_node_id = (
+		BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
+		if is_same_target
+		else node_id
+	)
+	refresh_document_view()
+
+
+func _handle_target_reset_requested() -> void:
+	if _workspace_state == null:
+		return
+	if (
+		_workspace_state.document.selected_container_node_id
+		== BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
+	):
+		return
+	_workspace_state.document.selected_container_node_id = (
+		BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
+	)
+	refresh_document_view()
+
+
+func _handle_block_move_requested(node_id: int, direction_offset: int) -> void:
+	if _workspace_state == null:
+		return
+	var has_moved_block: bool = _tree_editor.move_node_within_parent(
+		_workspace_state,
+		node_id,
+		direction_offset
+	)
+	if not has_moved_block:
+		return
+	refresh_document_view()
+	blocks_modified.emit()
+
+
+func _handle_block_delete_requested(node_id: int) -> void:
+	if _workspace_state == null:
+		return
+	var has_deleted_block: bool = _tree_editor.delete_node_by_id(
+		_workspace_state,
+		node_id
+	)
+	if not has_deleted_block:
+		return
+	refresh_document_view()
+	blocks_modified.emit()
+
+
+func _clear_missing_selected_container() -> void:
+	if _workspace_state == null:
+		return
+	var selected_id: int = _workspace_state.document.selected_container_node_id
+	if selected_id == BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID:
+		return
+	var found_container: BetterDotBlocksNode = _tree_editor.find_node_by_id(
+		_workspace_state.document.root_blocks,
+		selected_id
+	)
+	if found_container == null or not found_container.structure.has_indent_body:
+		_workspace_state.document.selected_container_node_id = (
+			BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
+		)
