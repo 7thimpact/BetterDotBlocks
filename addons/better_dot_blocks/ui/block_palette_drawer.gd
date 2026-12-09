@@ -234,7 +234,6 @@ func _rebuild_preview_widgets(should_reset_scroll: bool) -> void:
 func _create_preview_widget(template: BetterDotBlocksTemplate) -> BetterDotBlocksBlockWidget:
 	var preview_widget: BetterDotBlocksBlockWidget = BetterDotBlocksBlockWidget.new()
 	preview_widget.configure_for_palette_template(template, _is_dark_theme, _scale_fraction)
-	preview_widget.bind_canvas_drop_delegate(self)
 	preview_widget.palette_template_clicked.connect(_handle_template_clicked)
 	return preview_widget
 

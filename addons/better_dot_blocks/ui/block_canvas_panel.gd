@@ -1,13 +1,16 @@
 @tool
 class_name BetterDotBlocksCanvasPanel
 extends PanelContainer
-## Line-numbered Droplet block canvas with synchronized left gutter, root drop zone, and target bar.
+## Line-numbered Droplet block canvas with synchronized left gutter, positional drop slots, and target bar.
 
-signal template_dropped(template_id: String, target_container_node_id: int)
+signal template_dropped(template_id: String, target_container_node_id: int, insertion_index: int)
+signal block_relocation_requested(node_id: int, target_container_node_id: int, insertion_index: int)
+signal socket_drop_requested(drag_payload: Dictionary, target_node_id: int, socket_index: int)
 signal socket_value_changed(node_id: int, socket_index: int, updated_text: String)
 signal container_target_toggled(node_id: int)
 signal target_reset_requested()
-signal block_move_requested(node_id: int, direction_offset: int)
+signal block_selected(node_id: int)
+signal block_duplicate_requested(node_id: int)
 signal block_delete_requested(node_id: int)
 signal zoom_step_requested(step_count: int)
 signal zoom_reset_requested()
@@ -37,6 +40,8 @@ const MINIMUM_GUTTER_TEXT_WIDTH_PIXELS: float = 1.0
 const EMPTY_GUTTER_HEADER_HALF_HEIGHT_PIXELS: float = 14.0
 const BASELINE_CENTER_FRACTION: float = 0.5
 const BLANK_LINE_SPACER_HEIGHT_PIXELS: float = 14.0
+# The drag preview pins its top edge exactly on the chosen slot, so the bar must draw above it.
+const DROP_HIGHLIGHT_Z_INDEX: int = 1
 
 
 class LineNumberGutter extends Control:
@@ -128,8 +133,55 @@ class LineNumberGutter extends Control:
 		)
 
 
+class DropHighlightOverlay extends Control:
+	## Nullable while no drag hovers the canvas.
+	var _active_slot: BetterDotBlocksDropSlotResolver.DropSlot = null
+	var _scale_fraction: float = 1.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		z_index = DROP_HIGHLIGHT_Z_INDEX
+
+	func show_slot(slot: BetterDotBlocksDropSlotResolver.DropSlot, scale_fraction: float) -> void:
+		_active_slot = slot
+		_scale_fraction = scale_fraction
+		queue_redraw()
+
+	func hide_slot() -> void:
+		if _active_slot == null:
+			return
+		_active_slot = null
+		queue_redraw()
+
+	func get_active_slot() -> BetterDotBlocksDropSlotResolver.DropSlot:
+		return _active_slot
+
+	func _draw() -> void:
+		if _active_slot == null:
+			return
+		var highlight_points: PackedVector2Array = (
+			BetterDotBlocksPolygonGeometry.build_drop_highlight_polyline(
+				_active_slot.anchor_global_pixels - global_position,
+				_active_slot.bar_width_pixels,
+				_scale_fraction
+			)
+		)
+		var thickness_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+			BetterDotBlocksPaletteTheme.DROP_HIGHLIGHT_THICKNESS_PIXELS,
+			_scale_fraction
+		)
+		draw_polyline(
+			highlight_points,
+			BetterDotBlocksPaletteTheme.DROP_HIGHLIGHT_BAR_COLOR,
+			thickness_pixels,
+			true
+		)
+
+
 class CanvasRootDropZone extends MarginContainer:
-	signal root_template_dropped(template_id: String)
+	## Bound by the canvas panel so empty canvas space resolves drops with the same slot logic.
+	var drop_evaluator: Callable = Callable()
+	var drop_performer: Callable = Callable()
 
 	func _init() -> void:
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -141,16 +193,14 @@ class CanvasRootDropZone extends MarginContainer:
 		add_theme_constant_override("margin_top", padding_pixels)
 		add_theme_constant_override("margin_bottom", padding_pixels)
 
-	func _can_drop_data(_at_position: Vector2, drag_data: Variant) -> bool:
-		return BetterDotBlocksBlockWidget.is_palette_template_drag_data(drag_data)
+	func _can_drop_data(at_position: Vector2, drag_data: Variant) -> bool:
+		if not drop_evaluator.is_valid():
+			return false
+		return bool(drop_evaluator.call(get_global_transform() * at_position, drag_data))
 
 	func _drop_data(at_position: Vector2, drag_data: Variant) -> void:
-		if not _can_drop_data(at_position, drag_data):
-			return
-		var dropped_template_id: String = BetterDotBlocksBlockWidget.extract_dragged_template_id(
-			drag_data
-		)
-		root_template_dropped.emit(dropped_template_id)
+		if drop_performer.is_valid():
+			drop_performer.call(get_global_transform() * at_position, drag_data)
 
 
 class CanvasLayoutControls extends RefCounted:
@@ -161,6 +211,7 @@ class CanvasLayoutControls extends RefCounted:
 	var gutter: LineNumberGutter = null
 	var root_drop_zone: CanvasRootDropZone = null
 	var block_stack: VBoxContainer = null
+	var drop_highlight_overlay: DropHighlightOverlay = null
 	var root_widgets: Array[BetterDotBlocksBlockWidget] = []
 
 
@@ -171,6 +222,8 @@ var _is_dark_theme: bool = false
 var _scale_fraction: float = 1.0
 var _last_root_blocks: Array[BetterDotBlocksNode] = []
 var _last_selected_container_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
+var _last_selected_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
+var _drop_slot_resolver: BetterDotBlocksDropSlotResolver = BetterDotBlocksDropSlotResolver.new()
 var _zoom_input_interpreter: BetterDotBlocksZoomInputInterpreter = BetterDotBlocksZoomInputInterpreter.new()
 
 
@@ -185,10 +238,13 @@ func _init() -> void:
 
 func render_document_blocks(
 	root_blocks: Array[BetterDotBlocksNode],
-	selected_container_node_id: int
+	selected_container_node_id: int,
+	selected_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
 ) -> void:
 	_last_root_blocks = root_blocks
 	_last_selected_container_node_id = selected_container_node_id
+	_last_selected_node_id = selected_node_id
+	clear_drop_highlight()
 	_serializer.assign_line_numbers_only(root_blocks)
 	_update_target_status_strip(selected_container_node_id)
 	_clear_block_stack()
@@ -219,7 +275,84 @@ func apply_visual_theme(is_dark_theme: bool, scale_fraction: float) -> void:
 		var gutter: LineNumberGutter = _layout.gutter
 		gutter.set_dark_theme(is_dark_theme)
 		gutter.set_scale_fraction(_scale_fraction)
-	render_document_blocks(_last_root_blocks, _last_selected_container_node_id)
+	render_document_blocks(
+		_last_root_blocks,
+		_last_selected_container_node_id,
+		_last_selected_node_id
+	)
+
+
+func update_selection_highlight(selected_node_id: int) -> void:
+	_last_selected_node_id = selected_node_id
+	for root_widget: BetterDotBlocksBlockWidget in _layout.root_widgets:
+		if is_instance_valid(root_widget):
+			root_widget.update_selected_node_highlight(selected_node_id, _last_selected_container_node_id)
+
+
+func evaluate_canvas_drop(global_cursor_point: Vector2, drag_data: Variant) -> bool:
+	var drop_slot: BetterDotBlocksDropSlotResolver.DropSlot = _resolve_drop_slot(
+		global_cursor_point,
+		drag_data
+	)
+	if drop_slot == null:
+		clear_drop_highlight()
+		return false
+	if _layout.drop_highlight_overlay != null:
+		_layout.drop_highlight_overlay.show_slot(drop_slot, _scale_fraction)
+	return true
+
+
+func perform_canvas_drop(global_cursor_point: Vector2, drag_data: Variant) -> void:
+	var drop_slot: BetterDotBlocksDropSlotResolver.DropSlot = _resolve_drop_slot(
+		global_cursor_point,
+		drag_data
+	)
+	clear_drop_highlight()
+	if drop_slot == null:
+		return
+	if BetterDotBlocksBlockWidget.is_palette_template_drag_data(drag_data):
+		var template_id: String = BetterDotBlocksBlockWidget.extract_dragged_template_id(drag_data)
+		template_dropped.emit(template_id, drop_slot.container_node_id, drop_slot.insertion_index)
+		return
+	var dragged_node_id: int = BetterDotBlocksBlockWidget.extract_dragged_node_id(drag_data)
+	block_relocation_requested.emit(
+		dragged_node_id,
+		drop_slot.container_node_id,
+		drop_slot.insertion_index
+	)
+
+
+func clear_drop_highlight() -> void:
+	if _layout.drop_highlight_overlay != null:
+		_layout.drop_highlight_overlay.hide_slot()
+
+
+## Nullable: exposed so tests and tooling can see which slot the current drag would land in.
+func get_highlighted_drop_slot() -> BetterDotBlocksDropSlotResolver.DropSlot:
+	if _layout.drop_highlight_overlay == null:
+		return null
+	return _layout.drop_highlight_overlay.get_active_slot()
+
+
+## Nullable when the payload is not a block drag or the canvas has nowhere to put it.
+func _resolve_drop_slot(
+	global_cursor_point: Vector2,
+	drag_data: Variant
+) -> BetterDotBlocksDropSlotResolver.DropSlot:
+	if not BetterDotBlocksBlockWidget.is_any_block_drag_data(drag_data):
+		return null
+	if _layout.block_stack == null:
+		return null
+	var root_source: BetterDotBlocksDropSlotResolver.SlotListSource = (
+		BetterDotBlocksDropSlotResolver.SlotListSource.new()
+	)
+	root_source.nodes = _last_root_blocks
+	root_source.widgets = _layout.root_widgets
+	root_source.first_slot_anchor_global_pixels = _layout.block_stack.global_position
+	var dragged_node_id: int = BetterDotBlocksBlockWidget.extract_dragged_node_id(drag_data)
+	_drop_slot_resolver.collect_slots(root_source, dragged_node_id, _scale_fraction)
+	var grab_offset_pixels: Vector2 = BetterDotBlocksBlockWidget.extract_grab_offset_pixels(drag_data)
+	return _drop_slot_resolver.find_nearest_slot(global_cursor_point - grab_offset_pixels)
 
 
 # Zoom is read in _input rather than _gui_input because the scroll area consumes wheel events
@@ -279,17 +412,17 @@ func get_root_block_widgets() -> Array[BetterDotBlocksBlockWidget]:
 	return _layout.root_widgets
 
 
-func _can_drop_data(_at_position: Vector2, drag_data: Variant) -> bool:
-	return BetterDotBlocksBlockWidget.is_palette_template_drag_data(drag_data)
+func _notification(what_notification: int) -> void:
+	if what_notification == NOTIFICATION_DRAG_END:
+		clear_drop_highlight()
+
+
+func _can_drop_data(at_position: Vector2, drag_data: Variant) -> bool:
+	return evaluate_canvas_drop(get_global_transform() * at_position, drag_data)
 
 
 func _drop_data(at_position: Vector2, drag_data: Variant) -> void:
-	if not _can_drop_data(at_position, drag_data):
-		return
-	var dropped_template_id: String = BetterDotBlocksBlockWidget.extract_dragged_template_id(
-		drag_data
-	)
-	_handle_root_template_dropped(dropped_template_id)
+	perform_canvas_drop(get_global_transform() * at_position, drag_data)
 
 
 func _apply_canvas_surface_style() -> void:
@@ -330,6 +463,10 @@ func _build_canvas_layout() -> void:
 
 	_populate_editor_columns(editor_columns)
 
+	var drop_highlight_overlay: DropHighlightOverlay = DropHighlightOverlay.new()
+	add_child(drop_highlight_overlay)
+	_layout.drop_highlight_overlay = drop_highlight_overlay
+
 
 func _populate_editor_columns(editor_columns: HBoxContainer) -> void:
 	var gutter: LineNumberGutter = LineNumberGutter.new()
@@ -337,7 +474,8 @@ func _populate_editor_columns(editor_columns: HBoxContainer) -> void:
 	_layout.gutter = gutter
 
 	var root_drop_zone: CanvasRootDropZone = CanvasRootDropZone.new()
-	root_drop_zone.root_template_dropped.connect(_handle_root_template_dropped)
+	root_drop_zone.drop_evaluator = evaluate_canvas_drop
+	root_drop_zone.drop_performer = perform_canvas_drop
 	editor_columns.add_child(root_drop_zone)
 	_layout.root_drop_zone = root_drop_zone
 
@@ -513,13 +651,16 @@ func _create_root_block_widget(
 		block_node,
 		selected_container_node_id,
 		_is_dark_theme,
-		_scale_fraction
+		_scale_fraction,
+		_last_selected_node_id
 	)
+	block_widget.bind_canvas_drop_delegate(self)
 	block_widget.socket_edited.connect(_handle_widget_socket_edited)
+	block_widget.item_dropped_into_socket.connect(_handle_widget_socket_item_dropped)
 	block_widget.container_target_toggled.connect(_handle_widget_target_toggled)
-	block_widget.move_requested.connect(_handle_widget_move_requested)
+	block_widget.block_selected.connect(_handle_widget_block_selected)
+	block_widget.duplicate_requested.connect(_handle_widget_duplicate_requested)
 	block_widget.delete_requested.connect(_handle_widget_delete_requested)
-	block_widget.template_dropped_into_container.connect(_handle_container_template_dropped)
 	block_widget.resized.connect(_schedule_gutter_refresh)
 	return block_widget
 
@@ -554,17 +695,6 @@ func _handle_status_strip_pressed() -> void:
 		target_reset_requested.emit()
 
 
-func _handle_root_template_dropped(template_id: String) -> void:
-	template_dropped.emit(
-		template_id,
-		BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
-	)
-
-
-func _handle_container_template_dropped(template_id: String, container_node_id: int) -> void:
-	template_dropped.emit(template_id, container_node_id)
-
-
 func _handle_widget_socket_edited(node_id: int, socket_index: int, updated_text: String) -> void:
 	socket_value_changed.emit(node_id, socket_index, updated_text)
 
@@ -573,8 +703,20 @@ func _handle_widget_target_toggled(node_id: int) -> void:
 	container_target_toggled.emit(node_id)
 
 
-func _handle_widget_move_requested(node_id: int, direction_offset: int) -> void:
-	block_move_requested.emit(node_id, direction_offset)
+func _handle_widget_socket_item_dropped(
+	drag_payload: Dictionary,
+	target_node_id: int,
+	socket_index: int
+) -> void:
+	socket_drop_requested.emit(drag_payload, target_node_id, socket_index)
+
+
+func _handle_widget_block_selected(node_id: int) -> void:
+	block_selected.emit(node_id)
+
+
+func _handle_widget_duplicate_requested(node_id: int) -> void:
+	block_duplicate_requested.emit(node_id)
 
 
 func _handle_widget_delete_requested(node_id: int) -> void:

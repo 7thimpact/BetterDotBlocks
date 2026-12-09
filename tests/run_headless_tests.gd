@@ -21,6 +21,7 @@ func _init() -> void:
 
 func _run_frame_dependent_checks() -> void:
 	await _verify_canvas_zoom_event_routing()
+	await preload("res://tests/drag_drop_checks.gd").new().run_checks(self, _assert_true, _assert_equals)
 	_print_summary_and_quit()
 
 
