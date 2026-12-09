@@ -16,6 +16,8 @@ signal zoom_step_requested(step_count: int)
 signal zoom_reset_requested()
 
 const STATUS_BAR_HEIGHT_PIXELS: int = 26
+## The status strip expands to fill the row, so it needs no minimum width of its own.
+const STATUS_BAR_MINIMUM_WIDTH_PIXELS: int = 0
 const STATUS_BAR_HORIZONTAL_PADDING_PIXELS: int = 10
 const STATUS_BAR_BORDER_WIDTH_PIXELS: int = 1
 const STATUS_BAR_ACTIVE_LEFT_BAR_PIXELS: int = 4
@@ -219,6 +221,7 @@ var _serializer: BetterDotBlocksGdscriptSerializer = BetterDotBlocksGdscriptSeri
 var _is_nested_target_active: bool = false
 var _is_dark_theme: bool = false
 var _scale_fraction: float = 1.0
+var _toolbar_scale_fraction: float = 1.0
 var _last_root_blocks: Array[BetterDotBlocksNode] = []
 var _last_selected_container_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
 var _last_selected_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
@@ -354,6 +357,43 @@ func _resolve_drop_slot(
 	_drop_slot_resolver.collect_slots(root_source, dragged_node_id, _scale_fraction)
 	var grab_offset_pixels: Vector2 = BetterDotBlocksBlockWidget.extract_grab_offset_pixels(drag_data)
 	return _drop_slot_resolver.find_nearest_slot(global_cursor_point - grab_offset_pixels)
+
+
+## The status strip and zoom bar follow the editor interface scale, not the canvas zoom,
+## so the zoom controls stay put while the blocks grow or shrink.
+func apply_toolbar_scale(interface_scale_fraction: float) -> void:
+	_toolbar_scale_fraction = maxf(
+		BetterDotBlocksWorkspaceState.MINIMUM_INTERFACE_SCALE_FRACTION,
+		interface_scale_fraction
+	)
+	if _layout.status_button != null:
+		_scale_toolbar_button(_layout.status_button, STATUS_BAR_MINIMUM_WIDTH_PIXELS)
+	for zoom_button: Button in _layout.zoom_buttons:
+		var base_width_pixels: int = (
+			ZOOM_PERCENT_BUTTON_MINIMUM_WIDTH_PIXELS
+			if zoom_button == _layout.zoom_percent_button
+			else ZOOM_BUTTON_MINIMUM_WIDTH_PIXELS
+		)
+		_scale_toolbar_button(zoom_button, base_width_pixels)
+	_apply_zoom_bar_styles()
+	_update_target_status_strip(_last_selected_container_node_id)
+
+
+func _scale_toolbar_button(toolbar_button: Button, base_width_pixels: int) -> void:
+	toolbar_button.custom_minimum_size = Vector2(
+		float(_scale_toolbar_pixels(base_width_pixels)),
+		float(_scale_toolbar_pixels(STATUS_BAR_HEIGHT_PIXELS))
+	)
+	toolbar_button.add_theme_font_size_override(
+		"font_size",
+		_scale_toolbar_pixels(BetterDotBlocksPaletteTheme.ACTION_BUTTON_FONT_SIZE_PIXELS)
+	)
+
+
+func _scale_toolbar_pixels(base_pixels: int) -> int:
+	if base_pixels <= 0:
+		return 0
+	return BetterDotBlocksPaletteTheme.scale_integer_pixels(base_pixels, _toolbar_scale_fraction)
 
 
 # Zoom is read in _input rather than _gui_input because the scroll area consumes wheel events
@@ -626,8 +666,9 @@ func _apply_status_strip_styles(status_button: Button, is_nested_active: bool) -
 
 func _build_status_strip_stylebox(is_nested_active: bool) -> StyleBoxFlat:
 	var strip_style: StyleBoxFlat = StyleBoxFlat.new()
-	strip_style.content_margin_left = STATUS_BAR_HORIZONTAL_PADDING_PIXELS
-	strip_style.content_margin_right = STATUS_BAR_HORIZONTAL_PADDING_PIXELS
+	var horizontal_padding_pixels: int = _scale_toolbar_pixels(STATUS_BAR_HORIZONTAL_PADDING_PIXELS)
+	strip_style.content_margin_left = horizontal_padding_pixels
+	strip_style.content_margin_right = horizontal_padding_pixels
 	strip_style.border_width_bottom = STATUS_BAR_BORDER_WIDTH_PIXELS
 	strip_style.border_color = BetterDotBlocksPaletteTheme.resolve_panel_border_color(_is_dark_theme)
 	if is_nested_active:

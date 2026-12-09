@@ -16,6 +16,7 @@
   - Responsive split layout gives maximum viewport space to the block canvas, with interactive zoom controls (`− 100% +`, `Ctrl + Mouse Wheel`, `Ctrl + +` / `-` / `0`).
 - **Custom YAML Block Presets (`BDBC: True`) & Built-In GDScript Preset Packs:**
   - Drop any number of `.yaml` / `.yml` preset files with `BDBC: True` into `addons/better_dot_blocks/config/` (or `config/presets/`).
+  - Files load recursively from `config/`, subfolders first, so top-level files such as `config.yaml` load last. Categories with the same title in several files merge, and a block key redefined in a later file replaces the earlier block.
   - Ships with **9 PenguinMod/Scratch-to-GDScript 4.x preset packs** (`motion`, `looks`, `sound`, `events`, `control`, `sensing`, `operators`, `variables`, `lists` across `Node2D`, `CharacterBody2D`, `Node3D`, and `CharacterBody3D`), automatically filtered by the script's `extends` type or selectable via the palette filter dropdown.
   - Friendly palette labels (such as `N2D move () steps`) display autofilled `[INPUT,10]` sockets in the menu and expand into real GDScript blocks on the canvas.
 
