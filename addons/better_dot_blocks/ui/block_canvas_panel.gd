@@ -33,6 +33,12 @@ class LineNumberGutter extends Control:
 	var _markers: Array[BetterDotBlocksBlockWidget.LineNumberMarker] = []
 	var _code_font: SystemFont = BetterDotBlocksBlockWidget.create_monospace_font()
 
+	var _is_dark_theme: bool = false
+
+	func set_dark_theme(is_dark_theme: bool) -> void:
+		_is_dark_theme = is_dark_theme
+		queue_redraw()
+
 	func _init() -> void:
 		custom_minimum_size = Vector2(
 			float(BetterDotBlocksPaletteTheme.GUTTER_MINIMUM_WIDTH_PIXELS),
@@ -48,14 +54,14 @@ class LineNumberGutter extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
-		draw_rect(Rect2(Vector2.ZERO, size), BetterDotBlocksPaletteTheme.GUTTER_BACKGROUND_COLOR)
+		draw_rect(Rect2(Vector2.ZERO, size), BetterDotBlocksPaletteTheme.resolve_gutter_background_color(_is_dark_theme))
 		var divider_horizontal_pixels: float = size.x - (
 			GUTTER_BORDER_WIDTH_PIXELS * BASELINE_CENTER_FRACTION
 		)
 		draw_line(
 			Vector2(divider_horizontal_pixels, 0.0),
 			Vector2(divider_horizontal_pixels, size.y),
-			BetterDotBlocksPaletteTheme.PANEL_BORDER_COLOR,
+			BetterDotBlocksPaletteTheme.resolve_panel_border_color(_is_dark_theme),
 			GUTTER_BORDER_WIDTH_PIXELS
 		)
 		if _markers.is_empty():
@@ -96,7 +102,7 @@ class LineNumberGutter extends Control:
 			HORIZONTAL_ALIGNMENT_RIGHT,
 			available_width_pixels,
 			font_size_pixels,
-			BetterDotBlocksPaletteTheme.GUTTER_TEXT_COLOR
+			BetterDotBlocksPaletteTheme.resolve_gutter_text_color(_is_dark_theme)
 		)
 
 
@@ -183,6 +189,9 @@ func apply_visual_theme(is_dark_theme: bool, scale_fraction: float) -> void:
 	_is_dark_theme = is_dark_theme
 	_scale_fraction = maxf(0.5, scale_fraction)
 	_apply_canvas_surface_style()
+	if _layout.gutter != null:
+		var gutter: LineNumberGutter = _layout.gutter
+		gutter.set_dark_theme(is_dark_theme)
 	render_document_blocks(_last_root_blocks, _last_selected_container_node_id)
 
 
@@ -319,7 +328,7 @@ func _apply_status_strip_styles(status_button: Button, is_nested_active: bool) -
 	var text_color: Color = (
 		BetterDotBlocksPaletteTheme.ACTIVE_CONTAINER_HIGHLIGHT_COLOR
 		if is_nested_active
-		else BetterDotBlocksPaletteTheme.PALETTE_UNSELECTED_TEXT_COLOR
+		else BetterDotBlocksPaletteTheme.resolve_unselected_category_text_color(_is_dark_theme)
 	)
 	status_button.add_theme_color_override("font_color", text_color)
 	status_button.add_theme_color_override("font_hover_color", text_color)
@@ -331,17 +340,17 @@ func _build_status_strip_stylebox(is_nested_active: bool) -> StyleBoxFlat:
 	strip_style.content_margin_left = STATUS_BAR_HORIZONTAL_PADDING_PIXELS
 	strip_style.content_margin_right = STATUS_BAR_HORIZONTAL_PADDING_PIXELS
 	strip_style.border_width_bottom = STATUS_BAR_BORDER_WIDTH_PIXELS
-	strip_style.border_color = BetterDotBlocksPaletteTheme.PANEL_BORDER_COLOR
+	strip_style.border_color = BetterDotBlocksPaletteTheme.resolve_panel_border_color(_is_dark_theme)
 	if is_nested_active:
 		var highlight_color: Color = BetterDotBlocksPaletteTheme.ACTIVE_CONTAINER_HIGHLIGHT_COLOR
-		strip_style.bg_color = BetterDotBlocksPaletteTheme.SURFACE_WHITE_COLOR.lerp(
+		strip_style.bg_color = BetterDotBlocksPaletteTheme.resolve_canvas_surface_color(_is_dark_theme).lerp(
 			highlight_color,
 			STATUS_BAR_ACTIVE_TINT_ALPHA_FRACTION
 		)
 		strip_style.border_width_left = STATUS_BAR_ACTIVE_LEFT_BAR_PIXELS
 		strip_style.border_color = highlight_color
 		return strip_style
-	strip_style.bg_color = BetterDotBlocksPaletteTheme.PALETTE_HOVER_SURFACE_COLOR
+	strip_style.bg_color = BetterDotBlocksPaletteTheme.resolve_palette_hover_color(_is_dark_theme)
 	return strip_style
 
 
