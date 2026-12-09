@@ -26,7 +26,6 @@ const COMMENT_CATEGORY_ID: String = "comment"
 
 const MINIMUM_POLYGON_VERTEX_COUNT: int = 3
 const INDENT_BODY_EXTRA_OFFSET_PIXELS: int = 4
-const BLANK_LINE_SPACER_HEIGHT_PIXELS: float = 12.0
 const HALF_EXTENT_FRACTION: float = 0.5
 const DRAG_PREVIEW_OPACITY_FRACTION: float = 0.85
 
@@ -1040,7 +1039,7 @@ func _populate_compound_children(
 ) -> void:
 	for child_node: BetterDotBlocksNode in child_blocks:
 		if child_node.structure.is_blank_line:
-			child_stack.add_child(_create_blank_line_spacer())
+			child_stack.add_child(create_blank_line_spacer(_style.scale_fraction))
 			continue
 		var child_widget: BetterDotBlocksBlockWidget = _create_nested_child_widget(
 			child_node,
@@ -1093,12 +1092,13 @@ func _append_tongue_spacer() -> void:
 	_layout.tongue_spacer = tongue_spacer
 
 
-func _create_blank_line_spacer() -> Control:
+## Shared by the canvas so top-level and nested blank lines keep one zoom-scaled height.
+static func create_blank_line_spacer(scale_fraction: float) -> Control:
 	var blank_spacer: Control = Control.new()
 	blank_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var spacer_height_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
-		BLANK_LINE_SPACER_HEIGHT_PIXELS,
-		_style.scale_fraction
+		BetterDotBlocksPaletteTheme.BLANK_LINE_HEIGHT_PIXELS,
+		scale_fraction
 	)
 	blank_spacer.custom_minimum_size = Vector2(0.0, spacer_height_pixels)
 	return blank_spacer

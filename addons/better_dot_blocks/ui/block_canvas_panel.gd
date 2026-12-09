@@ -39,7 +39,6 @@ const GUTTER_HORIZONTAL_PADDING_PIXELS: float = 6.0
 const MINIMUM_GUTTER_TEXT_WIDTH_PIXELS: float = 1.0
 const EMPTY_GUTTER_HEADER_HALF_HEIGHT_PIXELS: float = 14.0
 const BASELINE_CENTER_FRACTION: float = 0.5
-const BLANK_LINE_SPACER_HEIGHT_PIXELS: float = 14.0
 # The drag preview pins its top edge exactly on the chosen slot, so the bar must draw above it.
 const DROP_HIGHLIGHT_Z_INDEX: int = 1
 
@@ -254,7 +253,9 @@ func render_document_blocks(
 	var block_stack: VBoxContainer = _layout.block_stack
 	for block_node: BetterDotBlocksNode in root_blocks:
 		if block_node.structure.is_blank_line:
-			block_stack.add_child(_create_blank_line_spacer())
+			block_stack.add_child(
+				BetterDotBlocksBlockWidget.create_blank_line_spacer(_scale_fraction)
+			)
 			continue
 		var block_widget: BetterDotBlocksBlockWidget = _create_root_block_widget(
 			block_node,
@@ -663,13 +664,6 @@ func _create_root_block_widget(
 	block_widget.delete_requested.connect(_handle_widget_delete_requested)
 	block_widget.resized.connect(_schedule_gutter_refresh)
 	return block_widget
-
-
-func _create_blank_line_spacer() -> Control:
-	var blank_spacer: Control = Control.new()
-	blank_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	blank_spacer.custom_minimum_size = Vector2(0.0, BLANK_LINE_SPACER_HEIGHT_PIXELS)
-	return blank_spacer
 
 
 func _schedule_gutter_refresh() -> void:
