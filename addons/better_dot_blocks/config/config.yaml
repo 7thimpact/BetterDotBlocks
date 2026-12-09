@@ -1,0 +1,18 @@
+# PLACEHOLDER EXAMPLE BetterDotBlocks Default Config
+# This config sets what blocks show up 
+
+BDBC: True
+# If True it treats this YAML as a config file
+
+Categories:
+  Motion Node2D:
+    N2D move () steps: position += ([INPUT,10]) * (Vector2.RIGHT.rotated(rotation))
+  Motion CharacterBody2D:
+    CB2D move () steps: |
+      velocity = ([INPUT,10]) * (Vector2.RIGHT.rotated(rotation))
+      move_and_slide()   
+  Looks:
+
+# The name "N2D move () steps" will expand with the animation to the actual code.
+# [INPUT,X] will always turn into the area into an input for the block user. The X in [INPUT,X] is the autofill for when it is displayed in the block menu.
+# You should be able have multiple config files in the addon folder together so one can be a set of advanced blocks and another being a set of basic blocks
