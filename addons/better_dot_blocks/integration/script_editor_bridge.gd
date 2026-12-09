@@ -406,7 +406,7 @@ func _resolve_palette_column_width_pixels() -> float:
 				return width_pixels
 
 	var scale_fraction: float = (
-		_workspace_state.compute_effective_scale_fraction()
+		_workspace_state.compute_interface_scale_fraction()
 		if _workspace_state != null
 		else 1.0
 	)

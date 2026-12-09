@@ -8,7 +8,7 @@ signal node_filter_changed(filter_tag: String)
 signal canvas_block_trashed(node_id: int)
 
 const OUTER_MARGIN_PIXELS: int = 4
-const LABEL_LEFT_PADDING_PIXELS: int = 8
+const LABEL_LEFT_PADDING_PIXELS: int = 6
 const FILTER_ROW_GAP_PIXELS: int = 4
 const FILTER_HORIZONTAL_PADDING_PIXELS: int = 6
 const FILTER_VERTICAL_PADDING_PIXELS: int = 3
