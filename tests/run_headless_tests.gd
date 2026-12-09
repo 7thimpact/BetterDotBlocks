@@ -14,6 +14,8 @@ func _init() -> void:
 	_verify_polygon_geometry()
 	_verify_workspace_ui_components()
 	_verify_zoom_input_interpreter()
+	_verify_preset_blocks_compile()
+	_verify_preset_runtime_helpers()
 	_run_frame_dependent_checks.call_deferred()
 
 
@@ -304,6 +306,71 @@ func _find_first_scroll_container(search_root: Node) -> ScrollContainer:
 		if nested_match != null:
 			return nested_match
 	return null
+
+
+func _verify_preset_blocks_compile() -> void:
+	var catalog: BetterDotBlocksPaletteCatalog = BetterDotBlocksPaletteCatalog.new()
+	var checked_template_count: int = 0
+	var failing_labels: Array[String] = []
+	for category: BetterDotBlocksPaletteCategory in catalog.categories:
+		if category.node_filter_tag == BetterDotBlocksPaletteCategory.FILTER_TAG_CORE:
+			continue
+		var base_class_name: String = category.node_filter_tag
+		if not ClassDB.class_exists(base_class_name):
+			base_class_name = "Node2D"
+		for template: BetterDotBlocksTemplate in catalog.list_templates_for_category(category.category_id):
+			checked_template_count += 1
+			var probe_script: GDScript = GDScript.new()
+			probe_script.source_code = _build_preset_probe_source(base_class_name, template)
+			if probe_script.reload() != OK:
+				failing_labels.append("".join(template.resolve_palette_segments()))
+	_assert_true(
+		checked_template_count > 600 and failing_labels.is_empty(),
+		"All " + str(checked_template_count) + " preset blocks compile with default inputs (issue #9)"
+		+ ("" if failing_labels.is_empty() else " | failing: " + ", ".join(failing_labels))
+	)
+
+
+func _build_preset_probe_source(base_class_name: String, template: BetterDotBlocksTemplate) -> String:
+	var expanded_code: String = template.format.code_pattern
+	var default_values: Array[String] = template.format.default_socket_values
+	for socket_index in range(default_values.size()):
+		expanded_code = expanded_code.replace("{" + str(socket_index) + "}", default_values[socket_index])
+	# Scratch-style lists and messages are user-created; declare the default names the presets use.
+	var probe_header: String = "extends " + base_class_name + "\nvar my_variable = 0\nvar my_list: Array = []\n"
+	if expanded_code.begins_with("func "):
+		return probe_header + expanded_code + "\n\tpass\n"
+	# Wrap in a loop so loop-only blocks such as break and continue are checked in valid context.
+	var probe_body: String = "func _probe_body() -> void:\n\tfor _probe_index in range(1):\n"
+	if template.identity.shape_kind == BetterDotBlocksTemplate.ShapeKind.VALUE_EXPRESSION:
+		return probe_header + probe_body + "\t\tvar _probe_value = " + expanded_code + "\n"
+	for code_line: String in expanded_code.split("\n"):
+		probe_body += "\t\t" + code_line + "\n"
+	if expanded_code.strip_edges().ends_with(":"):
+		probe_body += "\t\t\tpass\n"
+	return probe_header + probe_body
+
+
+func _verify_preset_runtime_helpers() -> void:
+	_assert_equals(
+		BetterDotBlocksListLibrary.reversed_copy([1, 2, 3]),
+		[3, 2, 1],
+		"List reverse helper returns a reversed copy"
+	)
+	_assert_equals(
+		BetterDotBlocksOperatorLibrary.evaluate_expression("1 + 1"),
+		2,
+		"Expression helper parses and evaluates GDScript expressions"
+	)
+	_assert_equals(
+		BetterDotBlocksOperatorLibrary.letters_from_to("hello", 2, 4),
+		"ell",
+		"letters_from_to uses 1-based inclusive Scratch indexing"
+	)
+	_assert_true(
+		is_equal_approx(BetterDotBlocksOperatorLibrary.sin_deg(90.0), 1.0),
+		"Degree-based trig helpers match Scratch semantics"
+	)
 
 
 func _create_wheel_event(wheel_button: MouseButton) -> InputEventMouseButton:

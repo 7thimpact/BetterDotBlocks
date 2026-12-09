@@ -4,8 +4,8 @@ BDBC: True
 # TEXT SLOTS: text inputs are quoted markers ("([INPUT,word])") - substituting the autofill yields a valid GDScript string literal.
 # NUMERIC/BOOL SLOTS: numbers and true/false substitute literally (always valid GDScript).
 # FUNCTION DROPDOWNS ('() of ()', '() (v) with ()'): the dropdown substitutes to a method NAME. Builtins (abs, floor, ceil, sqrt, exp,
-#   pow, log, atan2...) are global GDScript; degree-based trig and log10/log2 have no builtins - the extension must ship helpers
-#   (sin_deg, cos_deg, tan_deg, asin_deg, acos_deg, atan_deg, log10, log2).
+#   pow, log, atan2...) are global GDScript; degree-based trig, log10/log2 and gcd/lcm have no builtins - the extension ships them
+#   as static helpers on BetterDotBlocksOperatorLibrary (type e.g. BetterDotBlocksOperatorLibrary.sin_deg into the function slot).
 # TRIG/LOG (VM mathop confirmed): Scratch sin/cos/tan take DEGREES, log is base 10, ln is natural; Godot sin/cos/tan take radians.
 # OPERATOR SPLICE: the dropdown in '() (v) ()' substitutes to a raw GDScript operator symbol (+ - * / % > < >= <= == != and or).
 # REGEX: 'match () with regex () ()' concatenates pattern + flags (Godot RegEx has no JS-style flags; i/g are ignored).
@@ -39,14 +39,14 @@ Categories:
     N2D in () replace first () with (): ("([INPUT,hello world])").replacen("([INPUT,o])", "([INPUT,0])")  # reporter; String.replacen replaces only the first occurrence
     N2D index of () in (): (("([INPUT,hello world])").find("([INPUT,o])") + 1)  # reporter; assumed 1-based like Scratch lists (String.find is 0-based); 0 = not found
     N2D interpolate () to () by (): lerpf(([INPUT,0]), ([INPUT,100]), ([INPUT,0.5]))  # reporter; VM formula ((to - from) * amount) + from == lerp; amount multiplies the span (0.5 = midpoint)
-    N2D javascript (): Expression.new().execute("([INPUT,1 + 1])", self, false)  # JS is not available; closest: evaluate GDScript source with Expression (sandboxed; can call methods on self)
+    N2D javascript (): BetterDotBlocksOperatorLibrary.evaluate_expression("([INPUT,1 + 1])", self)  # JS is not available; closest: evaluate GDScript source with Expression (sandboxed; can call methods on self)
     N2D join () (): ("([INPUT,apple])" + "([INPUT,banana])")  # reporter; text slots are quoted markers (numbers stringify the same way)
     N2D join () () (): ("([INPUT,apple])" + "([INPUT,banana])" + "([INPUT,cat])")  # reporter
     N2D Join (expandable): ""  # the label shows no slots; expandable join: the loader chains the block's text inputs with + (each input becomes a quoted literal) - empty result shown
     N2D last index of () in (): (("([INPUT,hello world])").rfind("([INPUT,o])") + 1)  # reporter; assumed 1-based (String.rfind is 0-based); rfind returns -1 when missing -> 0
     N2D length of () (Operators): ("([INPUT,apple])").length()  # reporter; string length (Lists has the list version)
-    N2D letters from () to () in (): letters_from_to("([INPUT,hello])", ([INPUT,1]), ([INPUT,3]))  # reporter; 1-based inclusive (Scratch semantics) via a helper that ships with the extension: return text.substr(from - 1, to - from + 1) - the from slot would be needed twice, which the one-marker rule forbids
-    N2D match () with regex () (): (RegEx.create_from_string("([INPUT,\d+])" + "([INPUT,])").search("([INPUT,123])") != null)  # reporter (bool); pattern + flags concatenated (VM uses new RegExp(reg, rule)); Godot RegEx ignores JS flags (i/g); PenguinMod reports the matches list - closest alternative is this boolean
+    N2D letters from () to () in (): BetterDotBlocksOperatorLibrary.letters_from_to("([INPUT,hello])", ([INPUT,1]), ([INPUT,3]))  # reporter; 1-based inclusive (Scratch semantics) via a helper that ships with the extension: return text.substr(from - 1, to - from + 1) - the from slot would be needed twice, which the one-marker rule forbids
+    N2D match () with regex () (): (RegEx.create_from_string("([INPUT,\\d+])" + "([INPUT,])").search("([INPUT,123])") != null)  # reporter (bool); pattern + flags concatenated (VM uses new RegExp(reg, rule)); Godot RegEx ignores JS flags (i/g); PenguinMod reports the matches list - closest alternative is this boolean
     N2D new line: '"\n"'  # reporter (constant); the GDScript newline literal
     N2D pick random () to (): randi_range(([INPUT,1]), ([INPUT,10]))  # reporter; integer pick like Scratch with integer bounds - use randf_range for decimal bounds
     N2D round (): round(([INPUT,1]))  # reporter; round() returns a float - wrap in int() for an integer
@@ -80,14 +80,14 @@ Categories:
     CB2D in () replace first () with (): ("([INPUT,hello world])").replacen("([INPUT,o])", "([INPUT,0])")  # reporter; String.replacen replaces only the first occurrence
     CB2D index of () in (): (("([INPUT,hello world])").find("([INPUT,o])") + 1)  # reporter; assumed 1-based like Scratch lists (String.find is 0-based); 0 = not found
     CB2D interpolate () to () by (): lerpf(([INPUT,0]), ([INPUT,100]), ([INPUT,0.5]))  # reporter; VM formula ((to - from) * amount) + from == lerp; amount multiplies the span (0.5 = midpoint)
-    CB2D javascript (): Expression.new().execute("([INPUT,1 + 1])", self, false)  # JS is not available; closest: evaluate GDScript source with Expression (sandboxed; can call methods on self)
+    CB2D javascript (): BetterDotBlocksOperatorLibrary.evaluate_expression("([INPUT,1 + 1])", self)  # JS is not available; closest: evaluate GDScript source with Expression (sandboxed; can call methods on self)
     CB2D join () (): ("([INPUT,apple])" + "([INPUT,banana])")  # reporter; text slots are quoted markers (numbers stringify the same way)
     CB2D join () () (): ("([INPUT,apple])" + "([INPUT,banana])" + "([INPUT,cat])")  # reporter
     CB2D Join (expandable): ""  # the label shows no slots; expandable join: the loader chains the block's text inputs with + (each input becomes a quoted literal) - empty result shown
     CB2D last index of () in (): (("([INPUT,hello world])").rfind("([INPUT,o])") + 1)  # reporter; assumed 1-based (String.rfind is 0-based); rfind returns -1 when missing -> 0
     CB2D length of () (Operators): ("([INPUT,apple])").length()  # reporter; string length (Lists has the list version)
-    CB2D letters from () to () in (): letters_from_to("([INPUT,hello])", ([INPUT,1]), ([INPUT,3]))  # reporter; 1-based inclusive (Scratch semantics) via a helper that ships with the extension: return text.substr(from - 1, to - from + 1) - the from slot would be needed twice, which the one-marker rule forbids
-    CB2D match () with regex () (): (RegEx.create_from_string("([INPUT,\d+])" + "([INPUT,])").search("([INPUT,123])") != null)  # reporter (bool); pattern + flags concatenated (VM uses new RegExp(reg, rule)); Godot RegEx ignores JS flags (i/g); PenguinMod reports the matches list - closest alternative is this boolean
+    CB2D letters from () to () in (): BetterDotBlocksOperatorLibrary.letters_from_to("([INPUT,hello])", ([INPUT,1]), ([INPUT,3]))  # reporter; 1-based inclusive (Scratch semantics) via a helper that ships with the extension: return text.substr(from - 1, to - from + 1) - the from slot would be needed twice, which the one-marker rule forbids
+    CB2D match () with regex () (): (RegEx.create_from_string("([INPUT,\\d+])" + "([INPUT,])").search("([INPUT,123])") != null)  # reporter (bool); pattern + flags concatenated (VM uses new RegExp(reg, rule)); Godot RegEx ignores JS flags (i/g); PenguinMod reports the matches list - closest alternative is this boolean
     CB2D new line: '"\n"'  # reporter (constant); the GDScript newline literal
     CB2D pick random () to (): randi_range(([INPUT,1]), ([INPUT,10]))  # reporter; integer pick like Scratch with integer bounds - use randf_range for decimal bounds
     CB2D round (): round(([INPUT,1]))  # reporter; round() returns a float - wrap in int() for an integer
@@ -121,14 +121,14 @@ Categories:
     N3D in () replace first () with (): ("([INPUT,hello world])").replacen("([INPUT,o])", "([INPUT,0])")  # reporter; String.replacen replaces only the first occurrence
     N3D index of () in (): (("([INPUT,hello world])").find("([INPUT,o])") + 1)  # reporter; assumed 1-based like Scratch lists (String.find is 0-based); 0 = not found
     N3D interpolate () to () by (): lerpf(([INPUT,0]), ([INPUT,100]), ([INPUT,0.5]))  # reporter; VM formula ((to - from) * amount) + from == lerp; amount multiplies the span (0.5 = midpoint)
-    N3D javascript (): Expression.new().execute("([INPUT,1 + 1])", self, false)  # JS is not available; closest: evaluate GDScript source with Expression (sandboxed; can call methods on self)
+    N3D javascript (): BetterDotBlocksOperatorLibrary.evaluate_expression("([INPUT,1 + 1])", self)  # JS is not available; closest: evaluate GDScript source with Expression (sandboxed; can call methods on self)
     N3D join () (): ("([INPUT,apple])" + "([INPUT,banana])")  # reporter; text slots are quoted markers (numbers stringify the same way)
     N3D join () () (): ("([INPUT,apple])" + "([INPUT,banana])" + "([INPUT,cat])")  # reporter
     N3D Join (expandable): ""  # the label shows no slots; expandable join: the loader chains the block's text inputs with + (each input becomes a quoted literal) - empty result shown
     N3D last index of () in (): (("([INPUT,hello world])").rfind("([INPUT,o])") + 1)  # reporter; assumed 1-based (String.rfind is 0-based); rfind returns -1 when missing -> 0
     N3D length of () (Operators): ("([INPUT,apple])").length()  # reporter; string length (Lists has the list version)
-    N3D letters from () to () in (): letters_from_to("([INPUT,hello])", ([INPUT,1]), ([INPUT,3]))  # reporter; 1-based inclusive (Scratch semantics) via a helper that ships with the extension: return text.substr(from - 1, to - from + 1) - the from slot would be needed twice, which the one-marker rule forbids
-    N3D match () with regex () (): (RegEx.create_from_string("([INPUT,\d+])" + "([INPUT,])").search("([INPUT,123])") != null)  # reporter (bool); pattern + flags concatenated (VM uses new RegExp(reg, rule)); Godot RegEx ignores JS flags (i/g); PenguinMod reports the matches list - closest alternative is this boolean
+    N3D letters from () to () in (): BetterDotBlocksOperatorLibrary.letters_from_to("([INPUT,hello])", ([INPUT,1]), ([INPUT,3]))  # reporter; 1-based inclusive (Scratch semantics) via a helper that ships with the extension: return text.substr(from - 1, to - from + 1) - the from slot would be needed twice, which the one-marker rule forbids
+    N3D match () with regex () (): (RegEx.create_from_string("([INPUT,\\d+])" + "([INPUT,])").search("([INPUT,123])") != null)  # reporter (bool); pattern + flags concatenated (VM uses new RegExp(reg, rule)); Godot RegEx ignores JS flags (i/g); PenguinMod reports the matches list - closest alternative is this boolean
     N3D new line: '"\n"'  # reporter (constant); the GDScript newline literal
     N3D pick random () to (): randi_range(([INPUT,1]), ([INPUT,10]))  # reporter; integer pick like Scratch with integer bounds - use randf_range for decimal bounds
     N3D round (): round(([INPUT,1]))  # reporter; round() returns a float - wrap in int() for an integer
@@ -162,14 +162,14 @@ Categories:
     CB3D in () replace first () with (): ("([INPUT,hello world])").replacen("([INPUT,o])", "([INPUT,0])")  # reporter; String.replacen replaces only the first occurrence
     CB3D index of () in (): (("([INPUT,hello world])").find("([INPUT,o])") + 1)  # reporter; assumed 1-based like Scratch lists (String.find is 0-based); 0 = not found
     CB3D interpolate () to () by (): lerpf(([INPUT,0]), ([INPUT,100]), ([INPUT,0.5]))  # reporter; VM formula ((to - from) * amount) + from == lerp; amount multiplies the span (0.5 = midpoint)
-    CB3D javascript (): Expression.new().execute("([INPUT,1 + 1])", self, false)  # JS is not available; closest: evaluate GDScript source with Expression (sandboxed; can call methods on self)
+    CB3D javascript (): BetterDotBlocksOperatorLibrary.evaluate_expression("([INPUT,1 + 1])", self)  # JS is not available; closest: evaluate GDScript source with Expression (sandboxed; can call methods on self)
     CB3D join () (): ("([INPUT,apple])" + "([INPUT,banana])")  # reporter; text slots are quoted markers (numbers stringify the same way)
     CB3D join () () (): ("([INPUT,apple])" + "([INPUT,banana])" + "([INPUT,cat])")  # reporter
     CB3D Join (expandable): ""  # the label shows no slots; expandable join: the loader chains the block's text inputs with + (each input becomes a quoted literal) - empty result shown
     CB3D last index of () in (): (("([INPUT,hello world])").rfind("([INPUT,o])") + 1)  # reporter; assumed 1-based (String.rfind is 0-based); rfind returns -1 when missing -> 0
     CB3D length of () (Operators): ("([INPUT,apple])").length()  # reporter; string length (Lists has the list version)
-    CB3D letters from () to () in (): letters_from_to("([INPUT,hello])", ([INPUT,1]), ([INPUT,3]))  # reporter; 1-based inclusive (Scratch semantics) via a helper that ships with the extension: return text.substr(from - 1, to - from + 1) - the from slot would be needed twice, which the one-marker rule forbids
-    CB3D match () with regex () (): (RegEx.create_from_string("([INPUT,\d+])" + "([INPUT,])").search("([INPUT,123])") != null)  # reporter (bool); pattern + flags concatenated (VM uses new RegExp(reg, rule)); Godot RegEx ignores JS flags (i/g); PenguinMod reports the matches list - closest alternative is this boolean
+    CB3D letters from () to () in (): BetterDotBlocksOperatorLibrary.letters_from_to("([INPUT,hello])", ([INPUT,1]), ([INPUT,3]))  # reporter; 1-based inclusive (Scratch semantics) via a helper that ships with the extension: return text.substr(from - 1, to - from + 1) - the from slot would be needed twice, which the one-marker rule forbids
+    CB3D match () with regex () (): (RegEx.create_from_string("([INPUT,\\d+])" + "([INPUT,])").search("([INPUT,123])") != null)  # reporter (bool); pattern + flags concatenated (VM uses new RegExp(reg, rule)); Godot RegEx ignores JS flags (i/g); PenguinMod reports the matches list - closest alternative is this boolean
     CB3D new line: '"\n"'  # reporter (constant); the GDScript newline literal
     CB3D pick random () to (): randi_range(([INPUT,1]), ([INPUT,10]))  # reporter; integer pick like Scratch with integer bounds - use randf_range for decimal bounds
     CB3D round (): round(([INPUT,1]))  # reporter; round() returns a float - wrap in int() for an integer

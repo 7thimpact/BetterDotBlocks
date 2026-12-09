@@ -83,3 +83,18 @@ static func letters_from_to(
 	var zero_based_start_index: int = clamped_start_one_based - FIRST_ONE_BASED_INDEX
 	var character_slice_count: int = clamped_end_one_based - clamped_start_one_based + 1
 	return source_text.substr(zero_based_start_index, character_slice_count)
+
+
+## Closest stand-in for PenguinMod's "javascript ()" block: evaluates a GDScript expression,
+## letting it call methods on base_instance. Returns null when the expression fails to parse or run.
+static func evaluate_expression(expression_source: String, base_instance: Object = null) -> Variant:
+	var expression: Expression = Expression.new()
+	var parse_error: Error = expression.parse(expression_source)
+	if parse_error != OK:
+		push_warning("BetterDotBlocks: " + expression.get_error_text())
+		return null
+	var result: Variant = expression.execute([], base_instance, false)
+	if expression.has_execute_failed():
+		push_warning("BetterDotBlocks: " + expression.get_error_text())
+		return null
+	return result

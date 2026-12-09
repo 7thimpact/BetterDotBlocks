@@ -35,6 +35,19 @@ Categories:
       move_and_slide()
 ```
 
+### Runtime helpers used by presets
+
+Some Scratch/PenguinMod blocks have no one-line GDScript equivalent. Presets call small static helpers that ship with the addon, so generated scripts compile as long as the addon folder stays in the project:
+
+| Class | Helpers |
+| --- | --- |
+| `BetterDotBlocksOperatorLibrary` | `sin_deg`, `cos_deg`, `tan_deg`, `asin_deg`, `acos_deg`, `atan_deg`, `log10`, `log2`, `gcd`, `lcm`, `letters_from_to`, `evaluate_expression` |
+| `BetterDotBlocksListLibrary` | `reversed_copy` |
+| `BetterDotBlocksSpeechLibrary` | `speak_text`, `stop_speaking` (prints, and speaks when `audio/general/text_to_speech` is enabled) |
+| `BetterDotBlocksMotionLibrary` | `get_mouse_position_3d` |
+
+Every `[INPUT,X]` autofill must itself be valid GDScript: dropdown-style inputs default to the code for their first option (for example `KEY_SPACE`, `get_global_mouse_position()`), and the comment beside each entry lists the code for the other options. The headless suite compiles every preset block with its defaults.
+
 ## Running Automated Verification
 
 ```bash

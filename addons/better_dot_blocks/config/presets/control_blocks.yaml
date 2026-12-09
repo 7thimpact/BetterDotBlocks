@@ -22,11 +22,11 @@ Categories:
     N2D forever: "while true:"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to yield per frame like Scratch
     N2D if () then () else (): "if ([INPUT,true]):"  # opener: children nest underneath; the label's 2nd/3rd () are the child mouths, not inputs - the loader places the second child group under an `else:` line
     N2D if () true then (): "if ([INPUT,true]):"  # PenguinMod's variant of if-then (label's 2nd () is the child mouth); same nesting as if () then () else ()
-    N2D javascript () (Stack Block): Expression.new().execute("([INPUT,1 + 1])", self, false)  # JS not available; closest: evaluate GDScript source with Expression (sandboxed, can call methods on self)
-    N2D repeat (): "for _ in range(([INPUT,10])):"  # loop opener: children nest underneath; runs synchronously - await process_frame in the body for Scratch pacing
+    N2D javascript () (Stack Block): BetterDotBlocksOperatorLibrary.evaluate_expression("([INPUT,1 + 1])", self)  # JS not available; closest: evaluate GDScript source with Expression (sandboxed, can call methods on self)
+    N2D repeat (): "for _repeat_index in range(([INPUT,10])):"  # loop opener: children nest underneath; runs synchronously - await process_frame in the body for Scratch pacing
     N2D run blue flag: get_tree().reload_current_scene()  # assumption: the blue flag restarts the project (VM: backToGreenFlag); closest: reload the scene
     N2D Run next case when (): null  # PenguinMod's case system; closest alternative: an if/elif chain between the case bodies
-    N2D stop (): ([INPUT,all])  # whole-statement dropdown: all -> get_tree().paused = true (closest; set paused = false to resume), this script -> return, this sprite / other scripts in sprite -> no one-liner (needs script handles)
+    N2D stop (): ([INPUT,get_tree().paused = true])  # whole-statement dropdown: all -> get_tree().paused = true (closest; set paused = false to resume), this script -> return, this sprite / other scripts in sprite -> no one-liner (needs script handles)
     N2D stop () (sprites): null  # stopping another sprite's scripts needs script handles; closest alternative: a per-sprite group whose members check a stop flag
     N2D switch (): null  # PenguinMod's switch; closest alternative: a GDScript match statement
     N2D switch () default: null  # closest alternative: the match statement's `_:` branch
@@ -50,11 +50,11 @@ Categories:
     CB2D forever: "while true:"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to yield per frame like Scratch
     CB2D if () then () else (): "if ([INPUT,true]):"  # opener: children nest underneath; the label's 2nd/3rd () are the child mouths, not inputs - the loader places the second child group under an `else:` line
     CB2D if () true then (): "if ([INPUT,true]):"  # PenguinMod's variant of if-then (label's 2nd () is the child mouth); same nesting as if () then () else ()
-    CB2D javascript () (Stack Block): Expression.new().execute("([INPUT,1 + 1])", self, false)  # JS not available; closest: evaluate GDScript source with Expression (sandboxed, can call methods on self)
-    CB2D repeat (): "for _ in range(([INPUT,10])):"  # loop opener: children nest underneath; runs synchronously - await process_frame in the body for Scratch pacing
+    CB2D javascript () (Stack Block): BetterDotBlocksOperatorLibrary.evaluate_expression("([INPUT,1 + 1])", self)  # JS not available; closest: evaluate GDScript source with Expression (sandboxed, can call methods on self)
+    CB2D repeat (): "for _repeat_index in range(([INPUT,10])):"  # loop opener: children nest underneath; runs synchronously - await process_frame in the body for Scratch pacing
     CB2D run blue flag: get_tree().reload_current_scene()  # assumption: the blue flag restarts the project (VM: backToGreenFlag); closest: reload the scene
     CB2D Run next case when (): null  # PenguinMod's case system; closest alternative: an if/elif chain between the case bodies
-    CB2D stop (): ([INPUT,all])  # whole-statement dropdown: all -> get_tree().paused = true (closest; set paused = false to resume), this script -> return, this sprite / other scripts in sprite -> no one-liner (needs script handles)
+    CB2D stop (): ([INPUT,get_tree().paused = true])  # whole-statement dropdown: all -> get_tree().paused = true (closest; set paused = false to resume), this script -> return, this sprite / other scripts in sprite -> no one-liner (needs script handles)
     CB2D stop () (sprites): null  # stopping another sprite's scripts needs script handles; closest alternative: a per-sprite group whose members check a stop flag
     CB2D switch (): null  # PenguinMod's switch; closest alternative: a GDScript match statement
     CB2D switch () default: null  # closest alternative: the match statement's `_:` branch
@@ -78,11 +78,11 @@ Categories:
     N3D forever: "while true:"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to yield per frame like Scratch
     N3D if () then () else (): "if ([INPUT,true]):"  # opener: children nest underneath; the label's 2nd/3rd () are the child mouths, not inputs - the loader places the second child group under an `else:` line
     N3D if () true then (): "if ([INPUT,true]):"  # PenguinMod's variant of if-then (label's 2nd () is the child mouth); same nesting as if () then () else ()
-    N3D javascript () (Stack Block): Expression.new().execute("([INPUT,1 + 1])", self, false)  # JS not available; closest: evaluate GDScript source with Expression (sandboxed, can call methods on self)
-    N3D repeat (): "for _ in range(([INPUT,10])):"  # loop opener: children nest underneath; runs synchronously - await process_frame in the body for Scratch pacing
+    N3D javascript () (Stack Block): BetterDotBlocksOperatorLibrary.evaluate_expression("([INPUT,1 + 1])", self)  # JS not available; closest: evaluate GDScript source with Expression (sandboxed, can call methods on self)
+    N3D repeat (): "for _repeat_index in range(([INPUT,10])):"  # loop opener: children nest underneath; runs synchronously - await process_frame in the body for Scratch pacing
     N3D run blue flag: get_tree().reload_current_scene()  # assumption: the blue flag restarts the project (VM: backToGreenFlag); closest: reload the scene
     N3D Run next case when (): null  # PenguinMod's case system; closest alternative: an if/elif chain between the case bodies
-    N3D stop (): ([INPUT,all])  # whole-statement dropdown: all -> get_tree().paused = true (closest; set paused = false to resume), this script -> return, this sprite / other scripts in sprite -> no one-liner (needs script handles)
+    N3D stop (): ([INPUT,get_tree().paused = true])  # whole-statement dropdown: all -> get_tree().paused = true (closest; set paused = false to resume), this script -> return, this sprite / other scripts in sprite -> no one-liner (needs script handles)
     N3D stop () (sprites): null  # stopping another sprite's scripts needs script handles; closest alternative: a per-sprite group whose members check a stop flag
     N3D switch (): null  # PenguinMod's switch; closest alternative: a GDScript match statement
     N3D switch () default: null  # closest alternative: the match statement's `_:` branch
@@ -106,11 +106,11 @@ Categories:
     CB3D forever: "while true:"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to yield per frame like Scratch
     CB3D if () then () else (): "if ([INPUT,true]):"  # opener: children nest underneath; the label's 2nd/3rd () are the child mouths, not inputs - the loader places the second child group under an `else:` line
     CB3D if () true then (): "if ([INPUT,true]):"  # PenguinMod's variant of if-then (label's 2nd () is the child mouth); same nesting as if () then () else ()
-    CB3D javascript () (Stack Block): Expression.new().execute("([INPUT,1 + 1])", self, false)  # JS not available; closest: evaluate GDScript source with Expression (sandboxed, can call methods on self)
-    CB3D repeat (): "for _ in range(([INPUT,10])):"  # loop opener: children nest underneath; runs synchronously - await process_frame in the body for Scratch pacing
+    CB3D javascript () (Stack Block): BetterDotBlocksOperatorLibrary.evaluate_expression("([INPUT,1 + 1])", self)  # JS not available; closest: evaluate GDScript source with Expression (sandboxed, can call methods on self)
+    CB3D repeat (): "for _repeat_index in range(([INPUT,10])):"  # loop opener: children nest underneath; runs synchronously - await process_frame in the body for Scratch pacing
     CB3D run blue flag: get_tree().reload_current_scene()  # assumption: the blue flag restarts the project (VM: backToGreenFlag); closest: reload the scene
     CB3D Run next case when (): null  # PenguinMod's case system; closest alternative: an if/elif chain between the case bodies
-    CB3D stop (): ([INPUT,all])  # whole-statement dropdown: all -> get_tree().paused = true (closest; set paused = false to resume), this script -> return, this sprite / other scripts in sprite -> no one-liner (needs script handles)
+    CB3D stop (): ([INPUT,get_tree().paused = true])  # whole-statement dropdown: all -> get_tree().paused = true (closest; set paused = false to resume), this script -> return, this sprite / other scripts in sprite -> no one-liner (needs script handles)
     CB3D stop () (sprites): null  # stopping another sprite's scripts needs script handles; closest alternative: a per-sprite group whose members check a stop flag
     CB3D switch (): null  # PenguinMod's switch; closest alternative: a GDScript match statement
     CB3D switch () default: null  # closest alternative: the match statement's `_:` branch
