@@ -56,6 +56,10 @@ const TEMPLATE_COMMENT: String = "comment_line"
 const TEMPLATE_RAW_CODE: String = "raw_gdscript_line"
 const TEMPLATE_BLANK_LINE: String = "blank_line"
 
+const PRESET_DIRECTORY_PATH: String = "res://addons/better_dot_blocks/config/presets"
+const CONFIG_FILE_PATH: String = "res://addons/better_dot_blocks/config/config.yaml"
+const YAML_EXTENSION: String = "yaml"
+
 var categories: Array[BetterDotBlocksPaletteCategory] = []
 var categories_by_id: Dictionary = {}
 var templates_by_category_id: Dictionary = {}
@@ -71,6 +75,8 @@ func _init() -> void:
 	_register_operator_templates()
 	_register_control_flow_templates()
 	_register_internal_structure_templates()
+	load_presets_from_directory(PRESET_DIRECTORY_PATH)
+	load_preset_file(CONFIG_FILE_PATH)
 
 
 func populate_workspace_palette(workspace: BetterDotBlocksWorkspaceState) -> void:
@@ -429,3 +435,71 @@ func _store_template(template: BetterDotBlocksTemplate, show_in_palette: bool) -
 		templates_by_category_id[template_identity.category_id] = []
 	var category_bucket: Array = templates_by_category_id[template_identity.category_id]
 	category_bucket.append(template)
+
+
+func load_presets_from_directory(directory_path: String) -> void:
+	var file_names: PackedStringArray = DirAccess.get_files_at(directory_path)
+	for file_name: String in file_names:
+		if file_name.get_extension() != YAML_EXTENSION:
+			continue
+		load_preset_file(directory_path.path_join(file_name))
+
+
+func load_preset_file(file_path: String) -> void:
+	var yaml_parser: BetterDotBlocksYamlParser = BetterDotBlocksYamlParser.new()
+	var parsed_preset: BetterDotBlocksYamlParser.ParsedPresetResult = yaml_parser.parse_yaml_file(file_path)
+	if not parsed_preset.is_bdbc_preset:
+		return
+	for category_group: BetterDotBlocksYamlParser.ParsedCategoryGroup in parsed_preset.category_groups:
+		_register_preset_category_group(category_group)
+
+
+func _register_preset_category_group(
+	category_group: BetterDotBlocksYamlParser.ParsedCategoryGroup
+) -> void:
+	if category_group.templates.is_empty() or categories_by_id.has(category_group.category_id):
+		return
+	var category: BetterDotBlocksPaletteCategory = BetterDotBlocksPaletteCategory.new(
+		category_group.category_id,
+		category_group.display_title,
+		BetterDotBlocksPaletteTheme.resolve_category_color(category_group.category_id),
+		category_group.node_filter_tag,
+		category_group.source_preset_name
+	)
+	categories.append(category)
+	categories_by_id[category.category_id] = category
+	templates_by_category_id[category.category_id] = []
+	for template: BetterDotBlocksTemplate in category_group.templates:
+		_store_template(template, true)
+
+
+func list_visible_categories_for_workspace(
+	workspace: BetterDotBlocksWorkspaceState
+) -> Array[BetterDotBlocksPaletteCategory]:
+	var active_filter_tag: String = resolve_effective_node_filter(workspace)
+	var visible_categories: Array[BetterDotBlocksPaletteCategory] = []
+	for category: BetterDotBlocksPaletteCategory in categories:
+		if _is_category_visible_for_filter(category, active_filter_tag):
+			visible_categories.append(category)
+	return visible_categories
+
+
+func resolve_effective_node_filter(workspace: BetterDotBlocksWorkspaceState) -> String:
+	var selected_filter: String = workspace.palette.selected_node_filter
+	if selected_filter != BetterDotBlocksWorkspaceState.FILTER_AUTO_BY_SCRIPT:
+		return selected_filter
+	var detected_class: String = workspace.document.detected_extends_class
+	if detected_class.is_empty():
+		return BetterDotBlocksWorkspaceState.FILTER_CORE_ONLY
+	return detected_class
+
+
+func _is_category_visible_for_filter(
+	category: BetterDotBlocksPaletteCategory,
+	filter_tag: String
+) -> bool:
+	if category.node_filter_tag == BetterDotBlocksPaletteCategory.FILTER_TAG_CORE:
+		return true
+	if filter_tag == BetterDotBlocksWorkspaceState.FILTER_ALL_CATEGORIES:
+		return true
+	return category.node_filter_tag == filter_tag

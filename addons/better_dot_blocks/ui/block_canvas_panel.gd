@@ -9,6 +9,7 @@ signal container_target_toggled(node_id: int)
 signal target_reset_requested()
 signal block_move_requested(node_id: int, direction_offset: int)
 signal block_delete_requested(node_id: int)
+signal zoom_step_requested(step_count: int)
 
 const STATUS_BAR_HEIGHT_PIXELS: int = 26
 const STATUS_BAR_HORIZONTAL_PADDING_PIXELS: int = 10
@@ -32,6 +33,12 @@ class LineNumberGutter extends Control:
 	var _markers: Array[BetterDotBlocksBlockWidget.LineNumberMarker] = []
 	var _code_font: SystemFont = BetterDotBlocksBlockWidget.create_monospace_font()
 
+	var _is_dark_theme: bool = false
+
+	func set_dark_theme(is_dark_theme: bool) -> void:
+		_is_dark_theme = is_dark_theme
+		queue_redraw()
+
 	func _init() -> void:
 		custom_minimum_size = Vector2(
 			float(BetterDotBlocksPaletteTheme.GUTTER_MINIMUM_WIDTH_PIXELS),
@@ -47,14 +54,14 @@ class LineNumberGutter extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
-		draw_rect(Rect2(Vector2.ZERO, size), BetterDotBlocksPaletteTheme.GUTTER_BACKGROUND_COLOR)
+		draw_rect(Rect2(Vector2.ZERO, size), BetterDotBlocksPaletteTheme.resolve_gutter_background_color(_is_dark_theme))
 		var divider_horizontal_pixels: float = size.x - (
 			GUTTER_BORDER_WIDTH_PIXELS * BASELINE_CENTER_FRACTION
 		)
 		draw_line(
 			Vector2(divider_horizontal_pixels, 0.0),
 			Vector2(divider_horizontal_pixels, size.y),
-			BetterDotBlocksPaletteTheme.PANEL_BORDER_COLOR,
+			BetterDotBlocksPaletteTheme.resolve_panel_border_color(_is_dark_theme),
 			GUTTER_BORDER_WIDTH_PIXELS
 		)
 		if _markers.is_empty():
@@ -95,7 +102,7 @@ class LineNumberGutter extends Control:
 			HORIZONTAL_ALIGNMENT_RIGHT,
 			available_width_pixels,
 			font_size_pixels,
-			BetterDotBlocksPaletteTheme.GUTTER_TEXT_COLOR
+			BetterDotBlocksPaletteTheme.resolve_gutter_text_color(_is_dark_theme)
 		)
 
 
@@ -136,6 +143,10 @@ class CanvasLayoutControls extends RefCounted:
 var _layout: CanvasLayoutControls = CanvasLayoutControls.new()
 var _serializer: BetterDotBlocksGdscriptSerializer = BetterDotBlocksGdscriptSerializer.new()
 var _is_nested_target_active: bool = false
+var _is_dark_theme: bool = false
+var _scale_fraction: float = 1.0
+var _last_root_blocks: Array[BetterDotBlocksNode] = []
+var _last_selected_container_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
 
 
 func _init() -> void:
@@ -151,6 +162,8 @@ func render_document_blocks(
 	root_blocks: Array[BetterDotBlocksNode],
 	selected_container_node_id: int
 ) -> void:
+	_last_root_blocks = root_blocks
+	_last_selected_container_node_id = selected_container_node_id
 	_serializer.assign_line_numbers_only(root_blocks)
 	_update_target_status_strip(selected_container_node_id)
 	_clear_block_stack()
@@ -170,6 +183,28 @@ func render_document_blocks(
 		block_stack.add_child(block_widget)
 
 	_schedule_gutter_refresh()
+
+
+func apply_visual_theme(is_dark_theme: bool, scale_fraction: float) -> void:
+	_is_dark_theme = is_dark_theme
+	_scale_fraction = maxf(0.5, scale_fraction)
+	_apply_canvas_surface_style()
+	if _layout.gutter != null:
+		var gutter: LineNumberGutter = _layout.gutter
+		gutter.set_dark_theme(is_dark_theme)
+	render_document_blocks(_last_root_blocks, _last_selected_container_node_id)
+
+
+func _gui_input(input_event: InputEvent) -> void:
+	var wheel_event: InputEventMouseButton = input_event as InputEventMouseButton
+	if wheel_event == null or not wheel_event.is_command_or_control_pressed():
+		return
+	if wheel_event.button_index == MOUSE_BUTTON_WHEEL_UP:
+		zoom_step_requested.emit(1)
+		accept_event()
+	if wheel_event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		zoom_step_requested.emit(-1)
+		accept_event()
 
 
 func refresh_line_numbers(root_blocks: Array[BetterDotBlocksNode]) -> void:
@@ -196,7 +231,7 @@ func _drop_data(at_position: Vector2, drag_data: Variant) -> void:
 
 func _apply_canvas_surface_style() -> void:
 	var surface_style: StyleBoxFlat = StyleBoxFlat.new()
-	surface_style.bg_color = BetterDotBlocksPaletteTheme.SURFACE_WHITE_COLOR
+	surface_style.bg_color = BetterDotBlocksPaletteTheme.resolve_canvas_surface_color(_is_dark_theme)
 	add_theme_stylebox_override("panel", surface_style)
 
 
@@ -293,7 +328,7 @@ func _apply_status_strip_styles(status_button: Button, is_nested_active: bool) -
 	var text_color: Color = (
 		BetterDotBlocksPaletteTheme.ACTIVE_CONTAINER_HIGHLIGHT_COLOR
 		if is_nested_active
-		else BetterDotBlocksPaletteTheme.PALETTE_UNSELECTED_TEXT_COLOR
+		else BetterDotBlocksPaletteTheme.resolve_unselected_category_text_color(_is_dark_theme)
 	)
 	status_button.add_theme_color_override("font_color", text_color)
 	status_button.add_theme_color_override("font_hover_color", text_color)
@@ -305,17 +340,17 @@ func _build_status_strip_stylebox(is_nested_active: bool) -> StyleBoxFlat:
 	strip_style.content_margin_left = STATUS_BAR_HORIZONTAL_PADDING_PIXELS
 	strip_style.content_margin_right = STATUS_BAR_HORIZONTAL_PADDING_PIXELS
 	strip_style.border_width_bottom = STATUS_BAR_BORDER_WIDTH_PIXELS
-	strip_style.border_color = BetterDotBlocksPaletteTheme.PANEL_BORDER_COLOR
+	strip_style.border_color = BetterDotBlocksPaletteTheme.resolve_panel_border_color(_is_dark_theme)
 	if is_nested_active:
 		var highlight_color: Color = BetterDotBlocksPaletteTheme.ACTIVE_CONTAINER_HIGHLIGHT_COLOR
-		strip_style.bg_color = BetterDotBlocksPaletteTheme.SURFACE_WHITE_COLOR.lerp(
+		strip_style.bg_color = BetterDotBlocksPaletteTheme.resolve_canvas_surface_color(_is_dark_theme).lerp(
 			highlight_color,
 			STATUS_BAR_ACTIVE_TINT_ALPHA_FRACTION
 		)
 		strip_style.border_width_left = STATUS_BAR_ACTIVE_LEFT_BAR_PIXELS
 		strip_style.border_color = highlight_color
 		return strip_style
-	strip_style.bg_color = BetterDotBlocksPaletteTheme.PALETTE_HOVER_SURFACE_COLOR
+	strip_style.bg_color = BetterDotBlocksPaletteTheme.resolve_palette_hover_color(_is_dark_theme)
 	return strip_style
 
 
@@ -324,7 +359,12 @@ func _create_root_block_widget(
 	selected_container_node_id: int
 ) -> BetterDotBlocksBlockWidget:
 	var block_widget: BetterDotBlocksBlockWidget = BetterDotBlocksBlockWidget.new()
-	block_widget.configure_for_canvas_node(block_node, selected_container_node_id)
+	block_widget.configure_for_canvas_node(
+		block_node,
+		selected_container_node_id,
+		_is_dark_theme,
+		_scale_fraction
+	)
 	block_widget.socket_edited.connect(_handle_widget_socket_edited)
 	block_widget.container_target_toggled.connect(_handle_widget_target_toggled)
 	block_widget.move_requested.connect(_handle_widget_move_requested)

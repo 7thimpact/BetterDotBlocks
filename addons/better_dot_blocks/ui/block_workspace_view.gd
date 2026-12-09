@@ -42,15 +42,83 @@ func initialize_workspace(
 	if current_categories.is_empty():
 		_palette_catalog.populate_workspace_palette(_workspace_state)
 
-	var active_categories: Array[BetterDotBlocksPaletteCategory] = (
-		_workspace_state.palette.categories
-	)
-	var selected_category_id: String = _workspace_state.palette.selected_category_id
-	if _controls.category_header != null:
-		var category_header: BetterDotBlocksCategoryHeader = _controls.category_header
-		category_header.configure_categories(active_categories, selected_category_id)
-	_display_category_templates(selected_category_id)
+	_connect_filter_signal_once()
+	refresh_palette_categories()
+	apply_theme_and_scale()
 	refresh_document_view()
+
+
+func apply_theme_and_scale() -> void:
+	if _workspace_state == null:
+		return
+	var is_dark_theme: bool = _workspace_state.mode.is_dark_theme
+	var scale_fraction: float = _workspace_state.compute_effective_scale_fraction()
+	if _controls.category_header != null:
+		_controls.category_header.apply_visual_theme(is_dark_theme, scale_fraction)
+	if _controls.palette_drawer != null:
+		_controls.palette_drawer.apply_visual_theme(is_dark_theme, scale_fraction)
+	if _controls.canvas_panel != null:
+		_controls.canvas_panel.apply_visual_theme(is_dark_theme, scale_fraction)
+	var palette_column: VBoxContainer = _controls.palette_column
+	palette_column.custom_minimum_size.x = get_palette_column_width_pixels()
+
+
+func get_palette_column_width_pixels() -> float:
+	var scale_fraction: float = 1.0
+	if _workspace_state != null:
+		scale_fraction = _workspace_state.compute_effective_scale_fraction()
+	return BetterDotBlocksPaletteTheme.scale_pixels(
+		float(BetterDotBlocksPaletteTheme.PALETTE_MINIMUM_WIDTH_PIXELS),
+		scale_fraction
+	)
+
+
+func _handle_zoom_step_requested(step_count: int) -> void:
+	if _workspace_state == null:
+		return
+	if _workspace_state.step_zoom_by_steps(step_count):
+		apply_theme_and_scale()
+
+
+func refresh_palette_categories() -> void:
+	if _workspace_state == null or _palette_catalog == null:
+		return
+	var category_header: BetterDotBlocksCategoryHeader = _controls.category_header
+	if category_header == null:
+		return
+	var visible_categories: Array[BetterDotBlocksPaletteCategory] = (
+		_palette_catalog.list_visible_categories_for_workspace(_workspace_state)
+	)
+	var selected_category_id: String = _resolve_visible_selected_category(visible_categories)
+	_workspace_state.palette.selected_category_id = selected_category_id
+	category_header.configure_categories(visible_categories, selected_category_id)
+	_display_category_templates(selected_category_id)
+
+
+func _resolve_visible_selected_category(
+	visible_categories: Array[BetterDotBlocksPaletteCategory]
+) -> String:
+	var current_id: String = _workspace_state.palette.selected_category_id
+	for category: BetterDotBlocksPaletteCategory in visible_categories:
+		if category.category_id == current_id:
+			return current_id
+	if visible_categories.is_empty():
+		return ""
+	return visible_categories[0].category_id
+
+
+func _connect_filter_signal_once() -> void:
+	var category_header: BetterDotBlocksCategoryHeader = _controls.category_header
+	if category_header == null:
+		return
+	if category_header.node_filter_changed.is_connected(_handle_node_filter_changed):
+		return
+	category_header.node_filter_changed.connect(_handle_node_filter_changed)
+
+
+func _handle_node_filter_changed(filter_tag: String) -> void:
+	_workspace_state.palette.selected_node_filter = filter_tag
+	refresh_palette_categories()
 
 
 func refresh_document_view() -> void:
@@ -109,6 +177,7 @@ func _create_canvas_panel() -> BetterDotBlocksCanvasPanel:
 	canvas_panel.target_reset_requested.connect(_handle_target_reset_requested)
 	canvas_panel.block_move_requested.connect(_handle_block_move_requested)
 	canvas_panel.block_delete_requested.connect(_handle_block_delete_requested)
+	canvas_panel.zoom_step_requested.connect(_handle_zoom_step_requested)
 	return canvas_panel
 
 
