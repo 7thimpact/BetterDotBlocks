@@ -143,6 +143,41 @@ func get_canvas_panel() -> BetterDotBlocksCanvasPanel:
 	return _controls.canvas_panel
 
 
+func collect_visible_transition_snapshots(maximum_snapshot_count: int) -> Array[Dictionary]:
+	if _controls.canvas_panel == null:
+		return []
+	return _controls.canvas_panel.collect_visible_transition_snapshots(maximum_snapshot_count)
+
+
+func scroll_canvas_to_line_number(line_number: int) -> void:
+	if _controls.canvas_panel != null:
+		_controls.canvas_panel.scroll_to_line_number(line_number)
+
+
+func get_palette_column_global_rect() -> Rect2:
+	if _controls.palette_column == null:
+		return Rect2()
+	return _controls.palette_column.get_global_rect()
+
+
+## Slides the real palette left by offset_pixels for the Freeze transition; zero restores the layout.
+func set_palette_slide_offset_pixels(offset_pixels: float) -> void:
+	if _controls.palette_column == null:
+		return
+	var is_sliding: bool = offset_pixels > 0.0
+	clip_contents = is_sliding
+	if not is_sliding:
+		queue_sort()
+		return
+	_controls.palette_column.position.x = -offset_pixels
+
+
+func get_canvas_gutter_global_rect() -> Rect2:
+	if _controls.canvas_panel == null:
+		return Rect2()
+	return _controls.canvas_panel.get_gutter_global_rect()
+
+
 func _build_split_columns() -> void:
 	var palette_column: VBoxContainer = VBoxContainer.new()
 	palette_column.size_flags_vertical = Control.SIZE_EXPAND_FILL

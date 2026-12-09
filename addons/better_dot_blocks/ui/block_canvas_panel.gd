@@ -28,6 +28,10 @@ const EMPTY_GUTTER_HEADER_HALF_HEIGHT_PIXELS: float = 14.0
 const BASELINE_CENTER_FRACTION: float = 0.5
 const BLANK_LINE_SPACER_HEIGHT_PIXELS: float = 14.0
 
+const MAXIMUM_SCROLL_SEARCH_SNAPSHOT_COUNT: int = 4096
+const SNAPSHOT_KEY_LINE_NUMBER: String = "line_number"
+const SNAPSHOT_KEY_GLOBAL_POSITION: String = "global_position"
+
 
 class LineNumberGutter extends Control:
 	var _markers: Array[BetterDotBlocksBlockWidget.LineNumberMarker] = []
@@ -214,6 +218,54 @@ func refresh_line_numbers(root_blocks: Array[BetterDotBlocksNode]) -> void:
 
 func get_root_block_widgets() -> Array[BetterDotBlocksBlockWidget]:
 	return _layout.root_widgets
+
+
+func collect_visible_transition_snapshots(maximum_snapshot_count: int) -> Array[Dictionary]:
+	var snapshots: Array[Dictionary] = []
+	if _layout.scroll_area == null:
+		return snapshots
+	var visible_bounds_global: Rect2 = _layout.scroll_area.get_global_rect()
+	for root_widget: BetterDotBlocksBlockWidget in _layout.root_widgets:
+		if is_instance_valid(root_widget):
+			root_widget.collect_transition_snapshots(snapshots, visible_bounds_global, true, maximum_snapshot_count)
+	return snapshots
+
+
+## Scrolls so the block owning line_number (or the next block after it) sits at the top of the canvas.
+func scroll_to_line_number(line_number: int) -> void:
+	if _layout.scroll_area == null:
+		return
+	var all_snapshots: Array[Dictionary] = []
+	for root_widget: BetterDotBlocksBlockWidget in _layout.root_widgets:
+		if is_instance_valid(root_widget):
+			root_widget.collect_transition_snapshots(all_snapshots, Rect2(), false, MAXIMUM_SCROLL_SEARCH_SNAPSHOT_COUNT)
+	var target_snapshot: Dictionary = _find_first_snapshot_at_or_after_line(all_snapshots, line_number)
+	if target_snapshot.is_empty():
+		return
+	var target_global_position: Vector2 = target_snapshot.get(SNAPSHOT_KEY_GLOBAL_POSITION, Vector2.ZERO)
+	var scroll_area: ScrollContainer = _layout.scroll_area
+	var scroll_delta_pixels: float = (
+		target_global_position.y
+		- scroll_area.global_position.y
+		- float(BetterDotBlocksPaletteTheme.CANVAS_PADDING_PIXELS)
+	)
+	scroll_area.scroll_vertical = maxi(0, scroll_area.scroll_vertical + int(roundf(scroll_delta_pixels)))
+
+
+func get_gutter_global_rect() -> Rect2:
+	if _layout.gutter == null:
+		return Rect2()
+	return _layout.gutter.get_global_rect()
+
+
+static func _find_first_snapshot_at_or_after_line(
+	snapshots: Array[Dictionary],
+	line_number: int
+) -> Dictionary:
+	for snapshot_entry: Dictionary in snapshots:
+		if int(snapshot_entry.get(SNAPSHOT_KEY_LINE_NUMBER, 0)) >= line_number:
+			return snapshot_entry
+	return {}
 
 
 func _can_drop_data(_at_position: Vector2, drag_data: Variant) -> bool:
