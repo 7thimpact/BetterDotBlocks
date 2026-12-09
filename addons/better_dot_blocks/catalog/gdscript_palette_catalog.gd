@@ -1,0 +1,431 @@
+@tool
+class_name BetterDotBlocksPaletteCatalog
+extends RefCounted
+## Builds the six Droplet GDScript categories and lookup tables of block templates.
+
+const CATEGORY_OUTPUT: String = "output"
+const CATEGORY_VARIABLES: String = "variables"
+const CATEGORY_FUNCTIONS: String = "functions"
+const CATEGORY_LOGIC: String = "logic"
+const CATEGORY_OPERATORS: String = "operators"
+const CATEGORY_CONTROL_FLOW: String = "control_flow"
+const CATEGORY_STRUCTURE: String = "structure"
+
+const TEMPLATE_PRINT: String = "print_message"
+const TEMPLATE_PRINTERR: String = "print_error"
+const TEMPLATE_PUSH_WARNING: String = "push_warning_message"
+
+const TEMPLATE_EXTENDS: String = "extends_class"
+const TEMPLATE_CLASS_NAME: String = "class_name_declaration"
+const TEMPLATE_VAR_DECLARE: String = "declare_variable"
+const TEMPLATE_VAR_TYPED: String = "declare_typed_variable"
+const TEMPLATE_EXPORT_VAR: String = "declare_export_variable"
+const TEMPLATE_CONST_DECLARE: String = "declare_constant"
+const TEMPLATE_ASSIGN: String = "assign_variable"
+
+const TEMPLATE_FUNC_READY: String = "function_ready"
+const TEMPLATE_FUNC_PROCESS: String = "function_process"
+const TEMPLATE_FUNC_CUSTOM: String = "function_custom"
+const TEMPLATE_RETURN_VALUE: String = "return_value"
+const TEMPLATE_RETURN_VOID: String = "return_empty"
+const TEMPLATE_CALL_STATEMENT: String = "call_statement"
+
+const TEMPLATE_EQUALS: String = "logic_equals"
+const TEMPLATE_NOT_EQUALS: String = "logic_not_equals"
+const TEMPLATE_GREATER_THAN: String = "logic_greater_than"
+const TEMPLATE_LESS_THAN: String = "logic_less_than"
+const TEMPLATE_AND: String = "logic_and"
+const TEMPLATE_OR: String = "logic_or"
+const TEMPLATE_NOT: String = "logic_not"
+
+const TEMPLATE_ADD: String = "operator_add"
+const TEMPLATE_SUBTRACT: String = "operator_subtract"
+const TEMPLATE_MULTIPLY: String = "operator_multiply"
+const TEMPLATE_DIVIDE: String = "operator_divide"
+
+const TEMPLATE_IF: String = "control_if"
+const TEMPLATE_ELIF: String = "control_elif"
+const TEMPLATE_ELSE: String = "control_else"
+const TEMPLATE_FOR: String = "control_for"
+const TEMPLATE_WHILE: String = "control_while"
+const TEMPLATE_PASS: String = "control_pass"
+const TEMPLATE_BREAK: String = "control_break"
+const TEMPLATE_CONTINUE: String = "control_continue"
+
+const TEMPLATE_COMMENT: String = "comment_line"
+const TEMPLATE_RAW_CODE: String = "raw_gdscript_line"
+const TEMPLATE_BLANK_LINE: String = "blank_line"
+
+var categories: Array[BetterDotBlocksPaletteCategory] = []
+var categories_by_id: Dictionary = {}
+var templates_by_category_id: Dictionary = {}
+var templates_by_id: Dictionary = {}
+
+
+func _init() -> void:
+	_register_categories()
+	_register_output_templates()
+	_register_variable_templates()
+	_register_function_templates()
+	_register_logic_templates()
+	_register_operator_templates()
+	_register_control_flow_templates()
+	_register_internal_structure_templates()
+
+
+func populate_workspace_palette(workspace: BetterDotBlocksWorkspaceState) -> void:
+	workspace.palette.categories = categories.duplicate()
+	workspace.palette.categories_by_id = categories_by_id.duplicate()
+	workspace.palette.templates_by_category_id = templates_by_category_id.duplicate()
+	if not categories.is_empty():
+		workspace.palette.selected_category_id = categories[0].category_id
+
+
+func find_template_by_id(template_id: String) -> BetterDotBlocksTemplate:
+	if not templates_by_id.has(template_id):
+		return null
+	return templates_by_id[template_id] as BetterDotBlocksTemplate
+
+
+func list_templates_for_category(category_id: String) -> Array[BetterDotBlocksTemplate]:
+	var matching_templates: Array[BetterDotBlocksTemplate] = []
+	if not templates_by_category_id.has(category_id):
+		return matching_templates
+	var stored_templates: Array = templates_by_category_id[category_id]
+	for template_entry in stored_templates:
+		matching_templates.append(template_entry as BetterDotBlocksTemplate)
+	return matching_templates
+
+
+func _register_categories() -> void:
+	# Ordered in 2-column row pairs matching Droplet:
+	# Row 1: Output | Variables, Row 2: Functions | Logic, Row 3: Operators | Control flow.
+	_add_category(CATEGORY_OUTPUT, "Output", BetterDotBlocksPaletteTheme.OUTPUT_COLOR)
+	_add_category(CATEGORY_VARIABLES, "Variables", BetterDotBlocksPaletteTheme.VARIABLES_COLOR)
+	_add_category(CATEGORY_FUNCTIONS, "Functions", BetterDotBlocksPaletteTheme.FUNCTIONS_COLOR)
+	_add_category(CATEGORY_LOGIC, "Logic", BetterDotBlocksPaletteTheme.LOGIC_COLOR)
+	_add_category(CATEGORY_OPERATORS, "Operators", BetterDotBlocksPaletteTheme.OPERATORS_COLOR)
+	_add_category(CATEGORY_CONTROL_FLOW, "Control flow", BetterDotBlocksPaletteTheme.CONTROL_FLOW_COLOR)
+
+
+func _add_category(category_id: String, display_title: String, accent_color: Color) -> void:
+	var category: BetterDotBlocksPaletteCategory = BetterDotBlocksPaletteCategory.new(
+		category_id,
+		display_title,
+		accent_color
+	)
+	categories.append(category)
+	categories_by_id[category_id] = category
+	templates_by_category_id[category_id] = []
+
+
+func _register_output_templates() -> void:
+	_register_statement(
+		TEMPLATE_PRINT,
+		CATEGORY_OUTPUT,
+		["print(", ")"],
+		['"hello"'],
+		"print({0})",
+		true
+	)
+	_register_statement(
+		TEMPLATE_PUSH_WARNING,
+		CATEGORY_OUTPUT,
+		["push_warning(", ")"],
+		['"check value"'],
+		"push_warning({0})",
+		true
+	)
+	_register_statement(
+		TEMPLATE_PRINTERR,
+		CATEGORY_OUTPUT,
+		["printerr(", ")"],
+		['"error"'],
+		"printerr({0})",
+		true
+	)
+
+
+func _register_variable_templates() -> void:
+	_register_statement(
+		TEMPLATE_EXTENDS,
+		CATEGORY_VARIABLES,
+		["extends ", ""],
+		["Node2D"],
+		"extends {0}",
+		true
+	)
+	_register_statement(
+		TEMPLATE_VAR_DECLARE,
+		CATEGORY_VARIABLES,
+		["var ", " = ", ""],
+		["score", "0"],
+		"var {0} = {1}",
+		true
+	)
+	_register_statement(
+		TEMPLATE_VAR_TYPED,
+		CATEGORY_VARIABLES,
+		["var ", ": ", " = ", ""],
+		["move_speed_pixels", "float", "200.0"],
+		"var {0}: {1} = {2}",
+		true
+	)
+	_register_statement(
+		TEMPLATE_EXPORT_VAR,
+		CATEGORY_VARIABLES,
+		["@export var ", " = ", ""],
+		["max_health", "100"],
+		"@export var {0} = {1}",
+		true
+	)
+	_register_statement(
+		TEMPLATE_CONST_DECLARE,
+		CATEGORY_VARIABLES,
+		["const ", " = ", ""],
+		["MAX_SPEED_PIXELS", "400.0"],
+		"const {0} = {1}",
+		true
+	)
+	_register_statement(
+		TEMPLATE_ASSIGN,
+		CATEGORY_VARIABLES,
+		["", " = ", ""],
+		["score", "score + 1"],
+		"{0} = {1}",
+		true
+	)
+
+
+func _register_function_templates() -> void:
+	_register_compound(
+		TEMPLATE_FUNC_READY,
+		CATEGORY_FUNCTIONS,
+		["func _ready() -> void:"],
+		[],
+		"func _ready() -> void:",
+		true
+	)
+	_register_compound(
+		TEMPLATE_FUNC_PROCESS,
+		CATEGORY_FUNCTIONS,
+		["func _process(", ") -> void:"],
+		["delta_seconds: float"],
+		"func _process({0}) -> void:",
+		true
+	)
+	_register_compound(
+		TEMPLATE_FUNC_CUSTOM,
+		CATEGORY_FUNCTIONS,
+		["func ", "(", "):"],
+		["update_score", "points"],
+		"func {0}({1}):",
+		true
+	)
+	_register_statement(
+		TEMPLATE_CALL_STATEMENT,
+		CATEGORY_FUNCTIONS,
+		["", "(", ")"],
+		["move_and_slide", ""],
+		"{0}({1})",
+		true
+	)
+	_register_statement(
+		TEMPLATE_RETURN_VALUE,
+		CATEGORY_FUNCTIONS,
+		["return ", ""],
+		["result"],
+		"return {0}",
+		true
+	)
+
+
+func _register_logic_templates() -> void:
+	_register_value(TEMPLATE_EQUALS, CATEGORY_LOGIC, ["", " == ", ""], ["left", "right"], "{0} == {1}")
+	_register_value(TEMPLATE_NOT_EQUALS, CATEGORY_LOGIC, ["", " != ", ""], ["left", "right"], "{0} != {1}")
+	_register_value(TEMPLATE_GREATER_THAN, CATEGORY_LOGIC, ["", " > ", ""], ["score", "0"], "{0} > {1}")
+	_register_value(TEMPLATE_LESS_THAN, CATEGORY_LOGIC, ["", " < ", ""], ["health", "10"], "{0} < {1}")
+	_register_value(TEMPLATE_AND, CATEGORY_LOGIC, ["", " and ", ""], ["is_ready", "is_active"], "{0} and {1}")
+	_register_value(TEMPLATE_OR, CATEGORY_LOGIC, ["", " or ", ""], ["is_jumping", "is_falling"], "{0} or {1}")
+	_register_value(TEMPLATE_NOT, CATEGORY_LOGIC, ["not ", ""], ["is_paused"], "not {0}")
+
+
+func _register_operator_templates() -> void:
+	_register_value(TEMPLATE_ADD, CATEGORY_OPERATORS, ["", " + ", ""], ["first", "second"], "{0} + {1}")
+	_register_value(TEMPLATE_SUBTRACT, CATEGORY_OPERATORS, ["", " - ", ""], ["first", "second"], "{0} - {1}")
+	_register_value(TEMPLATE_MULTIPLY, CATEGORY_OPERATORS, ["", " * ", ""], ["speed", "delta_seconds"], "{0} * {1}")
+	_register_value(TEMPLATE_DIVIDE, CATEGORY_OPERATORS, ["", " / ", ""], ["total", "count"], "{0} / {1}")
+
+
+func _register_control_flow_templates() -> void:
+	_register_compound(
+		TEMPLATE_IF,
+		CATEGORY_CONTROL_FLOW,
+		["if ", ":"],
+		["is_on_floor()"],
+		"if {0}:",
+		true
+	)
+	_register_compound(
+		TEMPLATE_ELIF,
+		CATEGORY_CONTROL_FLOW,
+		["elif ", ":"],
+		["velocity.y > 0.0"],
+		"elif {0}:",
+		true
+	)
+	_register_compound(
+		TEMPLATE_ELSE,
+		CATEGORY_CONTROL_FLOW,
+		["else:"],
+		[],
+		"else:",
+		true
+	)
+	_register_compound(
+		TEMPLATE_FOR,
+		CATEGORY_CONTROL_FLOW,
+		["for ", " in ", ":"],
+		["item", "items"],
+		"for {0} in {1}:",
+		true
+	)
+	_register_compound(
+		TEMPLATE_WHILE,
+		CATEGORY_CONTROL_FLOW,
+		["while ", ":"],
+		["remaining_steps > 0"],
+		"while {0}:",
+		true
+	)
+	_register_statement(TEMPLATE_PASS, CATEGORY_CONTROL_FLOW, ["pass"], [], "pass", true)
+	_register_statement(TEMPLATE_BREAK, CATEGORY_CONTROL_FLOW, ["break"], [], "break", true)
+	_register_statement(TEMPLATE_CONTINUE, CATEGORY_CONTROL_FLOW, ["continue"], [], "continue", true)
+
+
+func _register_internal_structure_templates() -> void:
+	_register_statement(
+		TEMPLATE_CLASS_NAME,
+		CATEGORY_VARIABLES,
+		["class_name ", ""],
+		["PlayerController"],
+		"class_name {0}",
+		false
+	)
+	_register_statement(
+		TEMPLATE_RETURN_VOID,
+		CATEGORY_FUNCTIONS,
+		["return"],
+		[],
+		"return",
+		false
+	)
+	_register_statement(
+		TEMPLATE_COMMENT,
+		CATEGORY_STRUCTURE,
+		["# ", ""],
+		["note"],
+		"# {0}",
+		false
+	)
+	_register_statement(
+		TEMPLATE_RAW_CODE,
+		CATEGORY_STRUCTURE,
+		["", ""],
+		["pass"],
+		"{0}",
+		false
+	)
+
+
+func _register_statement(
+	template_id: String,
+	category_id: String,
+	label_segments: Array[String],
+	default_values: Array[String],
+	code_pattern: String,
+	show_in_palette: bool
+) -> void:
+	var template: BetterDotBlocksTemplate = _create_template(
+		template_id,
+		category_id,
+		BetterDotBlocksTemplate.ShapeKind.STATEMENT,
+		label_segments,
+		default_values,
+		code_pattern,
+		false
+	)
+	_store_template(template, show_in_palette)
+
+
+func _register_value(
+	template_id: String,
+	category_id: String,
+	label_segments: Array[String],
+	default_values: Array[String],
+	code_pattern: String
+) -> void:
+	var template: BetterDotBlocksTemplate = _create_template(
+		template_id,
+		category_id,
+		BetterDotBlocksTemplate.ShapeKind.VALUE_EXPRESSION,
+		label_segments,
+		default_values,
+		code_pattern,
+		false
+	)
+	_store_template(template, true)
+
+
+func _register_compound(
+	template_id: String,
+	category_id: String,
+	label_segments: Array[String],
+	default_values: Array[String],
+	code_pattern: String,
+	show_in_palette: bool
+) -> void:
+	var template: BetterDotBlocksTemplate = _create_template(
+		template_id,
+		category_id,
+		BetterDotBlocksTemplate.ShapeKind.COMPOUND_INDENT,
+		label_segments,
+		default_values,
+		code_pattern,
+		true
+	)
+	_store_template(template, show_in_palette)
+
+
+func _create_template(
+	template_id: String,
+	category_id: String,
+	shape_kind: int,
+	label_segments: Array[String],
+	default_values: Array[String],
+	code_pattern: String,
+	has_indent_body: bool
+) -> BetterDotBlocksTemplate:
+	var template: BetterDotBlocksTemplate = BetterDotBlocksTemplate.new()
+	template.identity.template_id = template_id
+	template.identity.category_id = category_id
+	template.identity.shape_kind = shape_kind
+
+	template.format.label_segments = label_segments
+	template.format.socket_placeholders = default_values.duplicate()
+	template.format.default_socket_values = default_values
+	template.format.code_pattern = code_pattern
+
+	template.structure.has_indent_body = has_indent_body
+	return template
+
+
+func _store_template(template: BetterDotBlocksTemplate, show_in_palette: bool) -> void:
+	var template_identity: BetterDotBlocksTemplate.TemplateIdentity = template.identity
+	templates_by_id[template_identity.template_id] = template
+	if not show_in_palette:
+		return
+	if not templates_by_category_id.has(template_identity.category_id):
+		templates_by_category_id[template_identity.category_id] = []
+	var category_bucket: Array = templates_by_category_id[template_identity.category_id]
+	category_bucket.append(template)
