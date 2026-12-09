@@ -16,6 +16,7 @@ func _init() -> void:
 	_verify_zoom_input_interpreter()
 	_verify_preset_blocks_compile()
 	_verify_preset_runtime_helpers()
+	_verify_multi_file_preset_loading()
 	_run_frame_dependent_checks.call_deferred()
 
 
@@ -361,6 +362,44 @@ func _build_preset_probe_source(base_class_name: String, template: BetterDotBloc
 	if expanded_code.strip_edges().ends_with(":"):
 		probe_body += "\t\t\tpass\n"
 	return probe_header + probe_body
+
+
+func _verify_multi_file_preset_loading() -> void:
+	var fixture_directory_path: String = "user://bdbc_multi_file_fixture"
+	DirAccess.make_dir_recursive_absolute(fixture_directory_path.path_join("bundled"))
+	_write_text_file(
+		fixture_directory_path.path_join("bundled/base.yaml"),
+		"BDBC: True\nCategories:\n  Tricks:\n    spin (): rotation += ([INPUT,1])\n    hop: position.y -= 10\n"
+	)
+	_write_text_file(
+		fixture_directory_path.path_join("extra.yml"),
+		"BDBC: True\nCategories:\n  Tricks:\n    spin (): rotation_degrees += ([INPUT,90])\n    wave: print(\"hi\")\n"
+	)
+	_write_text_file(
+		fixture_directory_path.path_join("notes.yaml"),
+		"Categories:\n  Ignored:\n    nothing: pass\n"
+	)
+	var catalog: BetterDotBlocksPaletteCatalog = BetterDotBlocksPaletteCatalog.new()
+	catalog.load_presets_from_directory(fixture_directory_path)
+	var trick_templates: Array[BetterDotBlocksTemplate] = catalog.list_templates_for_category("tricks")
+	var trick_patterns: Array[String] = []
+	for template: BetterDotBlocksTemplate in trick_templates:
+		trick_patterns.append(template.format.code_pattern)
+	_assert_equals(
+		trick_patterns,
+		["rotation_degrees += {0}", "position.y -= 10", "print(\"hi\")"],
+		"Preset files merge same-named categories, load .yml, and later files override blocks (issue #7)"
+	)
+	_assert_true(
+		not catalog.categories_by_id.has("ignored"),
+		"YAML files without BDBC: True are ignored"
+	)
+
+
+func _write_text_file(file_path: String, file_text: String) -> void:
+	var file_handle: FileAccess = FileAccess.open(file_path, FileAccess.WRITE)
+	file_handle.store_string(file_text)
+	file_handle.close()
 
 
 func _verify_preset_runtime_helpers() -> void:
