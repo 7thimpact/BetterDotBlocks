@@ -56,6 +56,7 @@ func run_checks(scene_tree: SceneTree, assert_true: Callable, assert_equals: Cal
 	await _check_drag_onto_palette_deletes_block()
 	await _check_block_never_drops_into_own_body()
 	await _check_highlight_bar_tracks_hover()
+	await _check_context_menu_actions_reach_tree_editor()
 
 
 func _check_palette_drop_onto_empty_canvas_area() -> void:
@@ -336,6 +337,25 @@ func _check_highlight_bar_tracks_hover() -> void:
 	_assert_true.call(
 		canvas_panel.get_highlighted_drop_slot() == null,
 		"The insertion highlight clears when the drag ends"
+	)
+	_unmount(mounted)
+
+
+func _check_context_menu_actions_reach_tree_editor() -> void:
+	var mounted: MountedWorkspace = await _mount_sample_workspace()
+	var first_widget: BetterDotBlocksBlockWidget = _find_canvas_widget(mounted, "print(\"first\")")
+	first_widget._handle_context_action_selected(BetterDotBlocksBlockWidget.CONTEXT_ACTION_DUPLICATE_ID)
+	_assert_source_contains(
+		mounted,
+		"\tprint(\"first\")\n\tprint(\"first\")\n\tprint(\"second\")",
+		"Context menu Duplicate inserts a copy right after the block"
+	)
+	await _settle_frames()
+	var second_widget: BetterDotBlocksBlockWidget = _find_canvas_widget(mounted, "print(\"second\")")
+	second_widget._handle_context_action_selected(BetterDotBlocksBlockWidget.CONTEXT_ACTION_DELETE_ID)
+	_assert_true.call(
+		not mounted.serialize().contains("second"),
+		"Context menu Delete removes the block"
 	)
 	_unmount(mounted)
 
