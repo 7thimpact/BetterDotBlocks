@@ -13,6 +13,7 @@ func _init() -> void:
 	_verify_tree_editor_mutations()
 	_verify_polygon_geometry()
 	_verify_workspace_ui_components()
+	await _verify_mode_transitions()
 
 	print(
 		"=== Summary: ",
@@ -170,6 +171,13 @@ func _verify_workspace_ui_components() -> void:
 	workspace_view.refresh_document_view()
 	_assert_true(workspace_view.get_child_count() >= 2, "Workspace split view builds palette and canvas panels")
 	workspace_view.free()
+
+
+func _verify_mode_transitions() -> void:
+	var transition_checks: RefCounted = preload("res://tests/transition_checks.gd").new(self)
+	await transition_checks.run_all_checks()
+	_passed_assertion_count += transition_checks.passed_assertion_count
+	_failed_assertion_count += transition_checks.failed_assertion_count
 
 
 func _assert_true(condition: bool, description: String) -> void:
