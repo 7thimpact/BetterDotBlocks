@@ -7,6 +7,8 @@ const GRAB_INSET_PIXELS: Vector2 = Vector2(6.0, 6.0)
 const BELOW_CONTENT_OFFSET_PIXELS: float = 60.0
 const VIEWPORT_SIZE_PIXELS: Vector2i = Vector2i(1280, 720)
 const SETTLE_FRAME_COUNT: int = 2
+const BOUNCE_PRESET_TEMPLATE_ID: String = "yaml_motion_node2d_n2d_if_on_edge_bounce_66400ba9"
+const IF_ELSE_PRESET_TEMPLATE_ID: String = "yaml_control_node2d_n2d_if_then_else_0a4265ea"
 
 const SAMPLE_SOURCE_LINES: Array[String] = [
 	"extends Node2D",
@@ -57,6 +59,8 @@ func run_checks(scene_tree: SceneTree, assert_true: Callable, assert_equals: Cal
 	await _check_block_never_drops_into_own_body()
 	await _check_highlight_bar_tracks_hover()
 	await _check_context_menu_actions_reach_tree_editor()
+	await _check_multiline_preset_drop_keeps_nested_indentation()
+	await _check_if_else_preset_click_adds_companion_else()
 
 
 func _check_palette_drop_onto_empty_canvas_area() -> void:
@@ -356,6 +360,54 @@ func _check_context_menu_actions_reach_tree_editor() -> void:
 	_assert_true.call(
 		not mounted.serialize().contains("second"),
 		"Context menu Delete removes the block"
+	)
+	_unmount(mounted)
+
+
+func _check_multiline_preset_drop_keeps_nested_indentation() -> void:
+	var mounted: MountedWorkspace = await _mount_sample_workspace()
+	var bounce_template: BetterDotBlocksTemplate = mounted.catalog.find_template_by_id(
+		BOUNCE_PRESET_TEMPLATE_ID
+	)
+	mounted.view.get_category_header().category_selected.emit(bounce_template.identity.category_id)
+	await _settle_frames()
+	var bounce_preview: BetterDotBlocksBlockWidget = _find_palette_preview(
+		mounted,
+		BOUNCE_PRESET_TEMPLATE_ID
+	)
+	var second_widget: BetterDotBlocksBlockWidget = _find_canvas_widget(mounted, "print(\"second\")")
+	var drop_top_left: Vector2 = second_widget.global_position + Vector2(0.0, second_widget.size.y)
+	await _drag_with_mouse(
+		bounce_preview.global_position + GRAB_INSET_PIXELS,
+		drop_top_left + GRAB_INSET_PIXELS
+	)
+	var expected_lines: PackedStringArray = []
+	for expansion_line: String in bounce_template.format.multiline_expansion_source.split("\n"):
+		expected_lines.append("\t" + expansion_line)
+	_assert_source_contains(
+		mounted,
+		"\tprint(\"second\")\n" + "\n".join(expected_lines) + "\n\nfunc _process",
+		"A multi-line preset dropped into a func body keeps every line at the right indent"
+	)
+	_unmount(mounted)
+
+
+func _check_if_else_preset_click_adds_companion_else() -> void:
+	var mounted: MountedWorkspace = await _mount_sample_workspace()
+	var if_else_template: BetterDotBlocksTemplate = mounted.catalog.find_template_by_id(
+		IF_ELSE_PRESET_TEMPLATE_ID
+	)
+	mounted.view.get_category_header().category_selected.emit(if_else_template.identity.category_id)
+	await _settle_frames()
+	var if_else_preview: BetterDotBlocksBlockWidget = _find_palette_preview(
+		mounted,
+		IF_ELSE_PRESET_TEMPLATE_ID
+	)
+	if_else_preview.palette_template_clicked.emit(IF_ELSE_PRESET_TEMPLATE_ID)
+	var if_header_code: String = BetterDotBlocksTreeEditor.format_template_code(if_else_template)
+	_assert_true.call(
+		mounted.serialize().ends_with("\tpass\n" + if_header_code + "\n\tpass\nelse:\n\tpass"),
+		"Clicking the if/then/else preset inserts its companion else: block"
 	)
 	_unmount(mounted)
 
