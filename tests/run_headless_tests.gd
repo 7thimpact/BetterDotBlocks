@@ -31,7 +31,17 @@ func _verify_palette_catalog() -> void:
 	catalog.populate_workspace_palette(workspace)
 
 	var registered_categories: Array[BetterDotBlocksPaletteCategory] = workspace.palette.categories
-	_assert_equals(registered_categories.size(), 6, "Six Droplet categories registered")
+	var core_category_count: int = 0
+	for category: BetterDotBlocksPaletteCategory in registered_categories:
+		if category.node_filter_tag == BetterDotBlocksPaletteCategory.FILTER_TAG_CORE:
+			core_category_count += 1
+	_assert_equals(core_category_count, 6, "Six Droplet core categories registered")
+	_assert_equals(registered_categories.size() > 6, true, "YAML preset categories loaded")
+	workspace.document.detected_extends_class = "Node2D"
+	var visible_categories: Array[BetterDotBlocksPaletteCategory] = (
+		catalog.list_visible_categories_for_workspace(workspace)
+	)
+	_assert_equals(visible_categories.size(), 6 + 9, "Node2D filter shows core plus nine presets")
 	_assert_equals(workspace.palette.selected_category_id, "output", "Default selected category is output")
 
 	var output_templates: Array[BetterDotBlocksTemplate] = catalog.list_templates_for_category("output")

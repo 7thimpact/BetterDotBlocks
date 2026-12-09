@@ -42,15 +42,50 @@ func initialize_workspace(
 	if current_categories.is_empty():
 		_palette_catalog.populate_workspace_palette(_workspace_state)
 
-	var active_categories: Array[BetterDotBlocksPaletteCategory] = (
-		_workspace_state.palette.categories
-	)
-	var selected_category_id: String = _workspace_state.palette.selected_category_id
-	if _controls.category_header != null:
-		var category_header: BetterDotBlocksCategoryHeader = _controls.category_header
-		category_header.configure_categories(active_categories, selected_category_id)
-	_display_category_templates(selected_category_id)
+	_connect_filter_signal_once()
+	refresh_palette_categories()
 	refresh_document_view()
+
+
+func refresh_palette_categories() -> void:
+	if _workspace_state == null or _palette_catalog == null:
+		return
+	var category_header: BetterDotBlocksCategoryHeader = _controls.category_header
+	if category_header == null:
+		return
+	var visible_categories: Array[BetterDotBlocksPaletteCategory] = (
+		_palette_catalog.list_visible_categories_for_workspace(_workspace_state)
+	)
+	var selected_category_id: String = _resolve_visible_selected_category(visible_categories)
+	_workspace_state.palette.selected_category_id = selected_category_id
+	category_header.configure_categories(visible_categories, selected_category_id)
+	_display_category_templates(selected_category_id)
+
+
+func _resolve_visible_selected_category(
+	visible_categories: Array[BetterDotBlocksPaletteCategory]
+) -> String:
+	var current_id: String = _workspace_state.palette.selected_category_id
+	for category: BetterDotBlocksPaletteCategory in visible_categories:
+		if category.category_id == current_id:
+			return current_id
+	if visible_categories.is_empty():
+		return ""
+	return visible_categories[0].category_id
+
+
+func _connect_filter_signal_once() -> void:
+	var category_header: BetterDotBlocksCategoryHeader = _controls.category_header
+	if category_header == null:
+		return
+	if category_header.node_filter_changed.is_connected(_handle_node_filter_changed):
+		return
+	category_header.node_filter_changed.connect(_handle_node_filter_changed)
+
+
+func _handle_node_filter_changed(filter_tag: String) -> void:
+	_workspace_state.palette.selected_node_filter = filter_tag
+	refresh_palette_categories()
 
 
 func refresh_document_view() -> void:

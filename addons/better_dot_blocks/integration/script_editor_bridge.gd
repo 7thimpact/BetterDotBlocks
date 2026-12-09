@@ -383,6 +383,7 @@ func _refresh_workspace_view_safely() -> void:
 		return
 	var was_synchronizing: bool = _is_synchronizing_code
 	_is_synchronizing_code = true
+	workspace_view.refresh_palette_categories()
 	workspace_view.refresh_document_view()
 	_is_synchronizing_code = was_synchronizing
 
