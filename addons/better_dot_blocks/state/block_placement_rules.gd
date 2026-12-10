@@ -21,6 +21,8 @@ const RAW_LINE_TEMPLATE_ID: String = "raw_gdscript_line"
 ## signals, enums, classes, properties with accessors and class-only annotations, whichever block
 ## wrote them (a palette block, a preset's event hat or a raw line).
 const CLASS_LEVEL_LINE_PATTERN: String = "^(?:(?:static\\s+)?func\\s|signal\\s|enum[\\s{]|class\\s|class_name\\s|extends\\s|@(?:export\\w*|onready|tool|icon|rpc|static_unload|abstract)\\b|var\\s[^=]*(?:=[^:]*)?:\\s*(?:set|get)\\b)"
+## Lines Godot only accepts at the head of a script; the capture names which header it is.
+const SCRIPT_HEADER_LINE_PATTERN: String = "^(@tool|@icon|@static_unload|extends|class_name)\\b"
 const ACCESSOR_HOLDER_TEMPLATE_IDS: PackedStringArray = [
 	BetterDotBlocksPaletteCatalog.TEMPLATE_PROPERTY,
 	BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATED_PROPERTY,
@@ -89,6 +91,16 @@ static func is_class_body(parent_node: BetterDotBlocksNode) -> bool:
 
 
 static var _class_level_line_regex: RegEx = null
+static var _script_header_line_regex: RegEx = null
+
+
+## Which script header the block writes (`@tool`, `extends`, `class_name`, ...), or empty.
+static func find_script_header_keyword(block_node: BetterDotBlocksNode) -> String:
+	if _script_header_line_regex == null:
+		_script_header_line_regex = RegEx.create_from_string(SCRIPT_HEADER_LINE_PATTERN)
+	var first_line: String = BetterDotBlocksGdscriptSerializer.format_block_code(block_node).get_slice("\n", 0)
+	var header_match: RegExMatch = _script_header_line_regex.search(first_line)
+	return header_match.get_string(1) if header_match != null else ""
 
 
 static func _get_class_level_line_regex() -> RegEx:

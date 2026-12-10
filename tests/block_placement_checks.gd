@@ -2,6 +2,7 @@ extends RefCounted
 ## Headless checks that block edits keep the script parseable: an `if` travels with its `elif`
 ## and `else`, context-bound blocks stay in their context, and emptied bodies still parse.
 
+const APPEND_AT_END_INDEX: int = -1
 const BRANCH_SOURCE: String = "func a() -> void:\n\tif is_ready:\n\t\tprint(1)\n\n\t# fallback\n\telse:\n\t\tprint(2)\n\tprint(3)\n\n\nfunc b() -> void:\n\tpass\n"
 
 var _assert_true: Callable
@@ -20,6 +21,7 @@ func run_checks(assert_true: Callable, assert_equals: Callable) -> void:
 	_verify_out_of_context_moves_are_refused()
 	_verify_emptied_bodies_still_parse()
 	_verify_class_level_drops_leave_the_function()
+	_verify_script_headers_go_to_the_top()
 
 
 func _verify_deleting_if_takes_its_branches() -> void:
@@ -97,6 +99,24 @@ func _verify_class_level_drops_leave_the_function() -> void:
 	var match_template: BetterDotBlocksTemplate = _catalog.find_template_by_id(BetterDotBlocksPaletteCatalog.TEMPLATE_MATCH)
 	_tree_editor.insert_template_at_position(match_workspace, match_template, _root(match_workspace, "function_typed", 0).identity.node_id, 0, _catalog, false)
 	_assert_true.call(_write(match_workspace).contains("\tmatch state:\n\t\t_:\n\t\t\tpass\n"), "An empty match holds a catch-all branch, not a bare pass")
+
+
+## Godot only reads `@tool`, `extends` and `class_name` at the head of a script, and only once.
+func _verify_script_headers_go_to_the_top() -> void:
+	var source: String = "extends Node\n\n\nfunc _ready() -> void:\n\tprint(1)\n"
+	var expected_sources_by_template_id: Dictionary = {
+		BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATION: "@tool\nextends Node\n\n\nfunc _ready() -> void:\n\tprint(1)\n",
+		BetterDotBlocksPaletteCatalog.TEMPLATE_EXTENDS: "extends Node2D\n\n\nfunc _ready() -> void:\n\tprint(1)\n",
+		BetterDotBlocksPaletteCatalog.TEMPLATE_CLASS_NAME: "extends Node\nclass_name PlayerController\n\n\nfunc _ready() -> void:\n\tprint(1)\n",
+	}
+	for template_id: String in expected_sources_by_template_id:
+		var workspace: BetterDotBlocksWorkspaceState = _load(source)
+		var ready_id: int = _root(workspace, "function_ready", 0).identity.node_id
+		_tree_editor.insert_template_at_position(workspace, _catalog.find_template_by_id(template_id), ready_id, 0, _catalog, false)
+		_assert_equals.call(_write(workspace), expected_sources_by_template_id[template_id], "A script header dropped in a function goes to the top: " + template_id)
+	var headless_workspace: BetterDotBlocksWorkspaceState = _load("func a() -> void:\n\tpass\n")
+	_tree_editor.insert_template_at_position(headless_workspace, _catalog.find_template_by_id(BetterDotBlocksPaletteCatalog.TEMPLATE_EXTENDS), BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID, APPEND_AT_END_INDEX, _catalog, false)
+	_assert_equals.call(_write(headless_workspace), "extends Node2D\n\nfunc a() -> void:\n\tpass\n", "extends added to a script without one opens it, a blank line before the code")
 
 
 func _find_preset_writing(code_prefix: String) -> BetterDotBlocksTemplate:

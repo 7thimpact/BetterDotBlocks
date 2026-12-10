@@ -4,6 +4,8 @@ extends RefCounted
 ## Mutates BetterDotBlocksNode trees for drag-and-drop relocation, nesting, socket drops, and YAML expansion.
 
 const APPEND_AT_END_INDEX: int = -1
+## The one header that must come before every other line, `extends` and `class_name` included.
+const SCRIPT_FIRST_HEADER_KEYWORD: String = "@tool"
 const FUNCTION_NAME_PATTERN: String = "^(?:static\\s+)?func\\s+(\\w+)"
 const STATEMENT_KEYWORD_PATTERN: String = (
 	"^(var|const|return|pass|break|continue|extends|class_name|signal|enum|func|static|class"
@@ -145,6 +147,8 @@ func _place_inserted_nodes(
 	container_node_id: int,
 	insertion_index: int
 ) -> void:
+	if nodes_to_insert.size() == 1 and _place_script_header(workspace, nodes_to_insert[0]):
+		return
 	var placed_nodes: Array[BetterDotBlocksNode] = nodes_to_insert.duplicate()
 	var effective_list: Array[BetterDotBlocksNode] = target_list
 	var effective_index: int = insertion_index
@@ -157,6 +161,46 @@ func _place_inserted_nodes(
 		_remove_single_placeholder_pass(target_list, container_node_id)
 	effective_index = settle_insertion_index(workspace, effective_list, effective_index, nodes_to_insert[0])
 	_splice_nodes_into_list(effective_list, placed_nodes, effective_index)
+
+
+## `@tool`, `extends`, `class_name` and the other script headers are only valid at the top of the
+## script, so they go there wherever they are dropped. One already there of the same kind is
+## replaced, since Godot refuses two (dropping `extends Node2D` changes the base class).
+func _place_script_header(workspace: BetterDotBlocksWorkspaceState, header_node: BetterDotBlocksNode) -> bool:
+	var header_keyword: String = BetterDotBlocksPlacementRules.find_script_header_keyword(header_node)
+	if header_keyword.is_empty():
+		return false
+	var root_blocks: Array[BetterDotBlocksNode] = workspace.document.root_blocks
+	var header_end_index: int = 0
+	for root_index: int in range(root_blocks.size()):
+		var existing_keyword: String = BetterDotBlocksPlacementRules.find_script_header_keyword(root_blocks[root_index])
+		if existing_keyword == header_keyword:
+			header_node.content.trailing_comment = root_blocks[root_index].content.trailing_comment
+			root_blocks[root_index] = header_node
+			return true
+		if not existing_keyword.is_empty():
+			header_end_index = root_index + 1
+	var insertion_index: int = 0 if header_keyword == SCRIPT_FIRST_HEADER_KEYWORD else header_end_index
+	_splice_nodes_into_list(root_blocks, _with_separating_blank_line(workspace, root_blocks, header_node, insertion_index), insertion_index)
+	return true
+
+
+## A header added above code that is not a header keeps a blank line between them, as Godot's
+## own templates write it.
+func _with_separating_blank_line(
+	workspace: BetterDotBlocksWorkspaceState,
+	root_blocks: Array[BetterDotBlocksNode],
+	header_node: BetterDotBlocksNode,
+	insertion_index: int
+) -> Array[BetterDotBlocksNode]:
+	var placed_nodes: Array[BetterDotBlocksNode] = [header_node]
+	if insertion_index >= root_blocks.size():
+		return placed_nodes
+	var following_node: BetterDotBlocksNode = root_blocks[insertion_index]
+	var is_followed_by_header: bool = not BetterDotBlocksPlacementRules.find_script_header_keyword(following_node).is_empty()
+	if not following_node.structure.is_blank_line and not is_followed_by_header:
+		placed_nodes.append(_create_blank_line(workspace))
+	return placed_nodes
 
 
 ## A function, signal, event hat or other class-level block dropped inside a function body goes to
