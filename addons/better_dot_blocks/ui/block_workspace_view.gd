@@ -31,6 +31,7 @@ class WorkspaceChildControls extends RefCounted:
 
 var _controls: WorkspaceChildControls = WorkspaceChildControls.new()
 var _tree_editor: BetterDotBlocksTreeEditor = BetterDotBlocksTreeEditor.new()
+var _clipboard_transfer: BetterDotBlocksBlockClipboardTransfer = BetterDotBlocksBlockClipboardTransfer.new()
 var _group_mover: BetterDotBlocksBlockGroupMover = BetterDotBlocksBlockGroupMover.new()
 ## Nullable until initialize_workspace binds the plugin's shared workspace state and catalog.
 var _workspace_state: BetterDotBlocksWorkspaceState = null
@@ -80,7 +81,44 @@ func _handle_workspace_shortcut(key_event: InputEventKey) -> bool:
 		return true
 	if _is_delete_key(key_event):
 		return _delete_selected_block()
+	return _handle_clipboard_shortcut(key_event)
+
+
+## Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+D (Cmd on macOS) copy, cut, paste and duplicate line blocks as
+## GDScript text, so a copied stack also pastes into the text editor or another script.
+func _handle_clipboard_shortcut(key_event: InputEventKey) -> bool:
+	if key_event.echo or not key_event.is_command_or_control_pressed() or key_event.shift_pressed:
+		return false
+	match key_event.keycode:
+		KEY_C:
+			return _copy_selection_to_clipboard()
+		KEY_X:
+			return _copy_selection_to_clipboard() and _delete_selected_block()
+		KEY_V:
+			return _paste_clipboard_blocks()
+		KEY_D:
+			return _commit_if_any(_clipboard_transfer.duplicate_selection(_workspace_state, _palette_catalog))
 	return false
+
+
+func _copy_selection_to_clipboard() -> bool:
+	var copied_source: String = _clipboard_transfer.copy_selection_as_source(_workspace_state)
+	if copied_source.is_empty():
+		return false
+	DisplayServer.clipboard_set(copied_source)
+	return true
+
+
+func _paste_clipboard_blocks() -> bool:
+	var clipboard_text: String = DisplayServer.clipboard_get()
+	return _commit_if_any(_clipboard_transfer.paste_source(_workspace_state, clipboard_text, _palette_catalog))
+
+
+func _commit_if_any(changed_nodes: Array[BetterDotBlocksNode]) -> bool:
+	if changed_nodes.is_empty():
+		return false
+	_commit_block_change()
+	return true
 
 
 ## Ctrl+Z undoes; Ctrl+Shift+Z and Ctrl+Y redo (Cmd on macOS), matching Godot's script editor.
