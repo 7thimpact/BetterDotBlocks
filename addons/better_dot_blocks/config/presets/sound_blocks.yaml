@@ -1,89 +1,65 @@
-BDBC: True
-# Sound PenguinMod category (12 blocks, exact Sound.txt order) converted to GDScript 4.x, same format as motion_blocks.yaml.
-# One entry per block per node-type category (4 x 12 = 48); the snippets are identical for all node types.
+BDBC: 2
+# Sound PenguinMod category (12 blocks, exact Sound.txt order) converted to GDScript 4.x.
+# Format: BDBC v2 - one entry per block; `code` applies to every node type, a Node2D/Node3D key overrides it,
+#   CharacterBody2D/3D fall back to Node2D/Node3D, and `~` marks a block as unavailable for that node type.
 # SOUND CONVENTION: each sound = a child audio player named Sound_<name> - AudioStreamPlayer2D children on the 2D node types,
 #   AudioStreamPlayer3D children on the 3D node types; every player joins the group 'audio_players'.
 # EFFECTS: pitch = pitch_scale (a linear ratio; Scratch pitch 10 = one octave = 2.0), volume = volume_db (0 db = 100 %).
-# 'play ... until done': the one-marker-per-slot rule forbids referencing the player twice, so the wait step is written as a
+# 'play ... until done': each {input} occurrence is its own socket, so the player cannot be referenced twice, so the wait step is written as a
 #   comment for the loader - append `await get_node("Sound_<name>").finished` (valid GDScript, same player).
 
-Categories:
-  Sound Node2D:
-    N2D () effect: get_tree().get_first_node_in_group("audio_players").get("([INPUT,pitch_scale])")  # reporter; effect dropdown -> player property name (pitch -> pitch_scale, volume -> volume_db)
-    N2D clear sound effects: |  # resets pitch (ratio 1.0) and volume (0 db = 100 %) on every registered player
-      get_tree().call_group("audio_players", "set", "pitch_scale", 1.0)
-      get_tree().call_group("audio_players", "set", "volume_db", 0.0)
-    N2D is () playing?: get_node("Sound_([INPUT,meow])").playing  # reporter (bool); one stream per player - 'which sound' = which Sound_<name> child
-    N2D length of (): get_node("Sound_([INPUT,meow])").stream.get_length()  # reporter; duration in seconds
-    N2D play all sounds: get_tree().call_group("audio_players", "play")  # plays every registered player
-    N2D play sound () starting at () seconds until done: |  # play(from_position) starts at the given offset
-      get_node("Sound_([INPUT,meow])").play(([INPUT,0]))
-      # Scratch pauses until the sound ends; the loader should await the same player's finished signal here (the one-marker rule forbids referencing it twice)
-    N2D play sound () until done: |  # see the header note about the wait step
-      get_node("Sound_([INPUT,meow])").play()
-      # Scratch pauses until the sound ends; the loader should await the same player's finished signal here (the one-marker rule forbids referencing it twice)
-    N2D set () effect to () (Sound): get_tree().call_group("audio_players", "set", "([INPUT,pitch_scale])", ([INPUT,1]))  # applies to every registered player (Scratch sound effects are per-sprite); pitch substituted as a linear ratio (2.0 = +1 octave)
-    N2D Set fade out to () seconds on (): create_tween().tween_property(get_node("Sound_([INPUT,meow])"), "volume_db", -60.0, ([INPUT,1]))  # closest: tween the player to -60 db over the given seconds (Scratch's fade is a stop-time setting)
-    N2D start sound () at () seconds: get_node("Sound_([INPUT,meow])").play(([INPUT,0]))  # returns immediately (does not wait), like Scratch's start sound
-    N2D stop sound (): get_node("Sound_([INPUT,meow])").stop()  # stops that player
-    N2D volume: (db_to_linear(get_tree().get_first_node_in_group("audio_players").volume_db) * 100.0)  # reporter; 0-100 % converted from the first registered player's volume_db
+category: Sound
+node_types: [Node2D, CharacterBody2D, Node3D, CharacterBody3D]
 
-  Sound CharacterBody2D:
-    CB2D () effect: get_tree().get_first_node_in_group("audio_players").get("([INPUT,pitch_scale])")  # reporter; effect dropdown -> player property name (pitch -> pitch_scale, volume -> volume_db)
-    CB2D clear sound effects: |  # resets pitch (ratio 1.0) and volume (0 db = 100 %) on every registered player
+blocks:
+  (effect) effect:
+    inputs: {effect: pitch_scale}
+    shape: value
+    code: get_tree().get_first_node_in_group("audio_players").get("{effect}")
+    note: "reporter; effect dropdown -> player property name (pitch -> pitch_scale, volume -> volume_db)"
+  clear sound effects:
+    code: |
       get_tree().call_group("audio_players", "set", "pitch_scale", 1.0)
       get_tree().call_group("audio_players", "set", "volume_db", 0.0)
-    CB2D is () playing?: get_node("Sound_([INPUT,meow])").playing  # reporter (bool); one stream per player - 'which sound' = which Sound_<name> child
-    CB2D length of (): get_node("Sound_([INPUT,meow])").stream.get_length()  # reporter; duration in seconds
-    CB2D play all sounds: get_tree().call_group("audio_players", "play")  # plays every registered player
-    CB2D play sound () starting at () seconds until done: |  # play(from_position) starts at the given offset
-      get_node("Sound_([INPUT,meow])").play(([INPUT,0]))
-      # Scratch pauses until the sound ends; the loader should await the same player's finished signal here (the one-marker rule forbids referencing it twice)
-    CB2D play sound () until done: |  # see the header note about the wait step
-      get_node("Sound_([INPUT,meow])").play()
-      # Scratch pauses until the sound ends; the loader should await the same player's finished signal here (the one-marker rule forbids referencing it twice)
-    CB2D set () effect to () (Sound): get_tree().call_group("audio_players", "set", "([INPUT,pitch_scale])", ([INPUT,1]))  # applies to every registered player (Scratch sound effects are per-sprite); pitch substituted as a linear ratio (2.0 = +1 octave)
-    CB2D Set fade out to () seconds on (): create_tween().tween_property(get_node("Sound_([INPUT,meow])"), "volume_db", -60.0, ([INPUT,1]))  # closest: tween the player to -60 db over the given seconds (Scratch's fade is a stop-time setting)
-    CB2D start sound () at () seconds: get_node("Sound_([INPUT,meow])").play(([INPUT,0]))  # returns immediately (does not wait), like Scratch's start sound
-    CB2D stop sound (): get_node("Sound_([INPUT,meow])").stop()  # stops that player
-    CB2D volume: (db_to_linear(get_tree().get_first_node_in_group("audio_players").volume_db) * 100.0)  # reporter; 0-100 % converted from the first registered player's volume_db
-
-  Sound Node3D:
-    N3D () effect: get_tree().get_first_node_in_group("audio_players").get("([INPUT,pitch_scale])")  # reporter; effect dropdown -> player property name (pitch -> pitch_scale, volume -> volume_db)
-    N3D clear sound effects: |  # resets pitch (ratio 1.0) and volume (0 db = 100 %) on every registered player
-      get_tree().call_group("audio_players", "set", "pitch_scale", 1.0)
-      get_tree().call_group("audio_players", "set", "volume_db", 0.0)
-    N3D is () playing?: get_node("Sound_([INPUT,meow])").playing  # reporter (bool); one stream per player - 'which sound' = which Sound_<name> child
-    N3D length of (): get_node("Sound_([INPUT,meow])").stream.get_length()  # reporter; duration in seconds
-    N3D play all sounds: get_tree().call_group("audio_players", "play")  # plays every registered player
-    N3D play sound () starting at () seconds until done: |  # play(from_position) starts at the given offset
-      get_node("Sound_([INPUT,meow])").play(([INPUT,0]))
-      # Scratch pauses until the sound ends; the loader should await the same player's finished signal here (the one-marker rule forbids referencing it twice)
-    N3D play sound () until done: |  # see the header note about the wait step
-      get_node("Sound_([INPUT,meow])").play()
-      # Scratch pauses until the sound ends; the loader should await the same player's finished signal here (the one-marker rule forbids referencing it twice)
-    N3D set () effect to () (Sound): get_tree().call_group("audio_players", "set", "([INPUT,pitch_scale])", ([INPUT,1]))  # applies to every registered player (Scratch sound effects are per-sprite); pitch substituted as a linear ratio (2.0 = +1 octave)
-    N3D Set fade out to () seconds on (): create_tween().tween_property(get_node("Sound_([INPUT,meow])"), "volume_db", -60.0, ([INPUT,1]))  # closest: tween the player to -60 db over the given seconds (Scratch's fade is a stop-time setting)
-    N3D start sound () at () seconds: get_node("Sound_([INPUT,meow])").play(([INPUT,0]))  # returns immediately (does not wait), like Scratch's start sound
-    N3D stop sound (): get_node("Sound_([INPUT,meow])").stop()  # stops that player
-    N3D volume: (db_to_linear(get_tree().get_first_node_in_group("audio_players").volume_db) * 100.0)  # reporter; 0-100 % converted from the first registered player's volume_db
-
-  Sound CharacterBody3D:
-    CB3D () effect: get_tree().get_first_node_in_group("audio_players").get("([INPUT,pitch_scale])")  # reporter; effect dropdown -> player property name (pitch -> pitch_scale, volume -> volume_db)
-    CB3D clear sound effects: |  # resets pitch (ratio 1.0) and volume (0 db = 100 %) on every registered player
-      get_tree().call_group("audio_players", "set", "pitch_scale", 1.0)
-      get_tree().call_group("audio_players", "set", "volume_db", 0.0)
-    CB3D is () playing?: get_node("Sound_([INPUT,meow])").playing  # reporter (bool); one stream per player - 'which sound' = which Sound_<name> child
-    CB3D length of (): get_node("Sound_([INPUT,meow])").stream.get_length()  # reporter; duration in seconds
-    CB3D play all sounds: get_tree().call_group("audio_players", "play")  # plays every registered player
-    CB3D play sound () starting at () seconds until done: |  # play(from_position) starts at the given offset
-      get_node("Sound_([INPUT,meow])").play(([INPUT,0]))
-      # Scratch pauses until the sound ends; the loader should await the same player's finished signal here (the one-marker rule forbids referencing it twice)
-    CB3D play sound () until done: |  # see the header note about the wait step
-      get_node("Sound_([INPUT,meow])").play()
-      # Scratch pauses until the sound ends; the loader should await the same player's finished signal here (the one-marker rule forbids referencing it twice)
-    CB3D set () effect to () (Sound): get_tree().call_group("audio_players", "set", "([INPUT,pitch_scale])", ([INPUT,1]))  # applies to every registered player (Scratch sound effects are per-sprite); pitch substituted as a linear ratio (2.0 = +1 octave)
-    CB3D Set fade out to () seconds on (): create_tween().tween_property(get_node("Sound_([INPUT,meow])"), "volume_db", -60.0, ([INPUT,1]))  # closest: tween the player to -60 db over the given seconds (Scratch's fade is a stop-time setting)
-    CB3D start sound () at () seconds: get_node("Sound_([INPUT,meow])").play(([INPUT,0]))  # returns immediately (does not wait), like Scratch's start sound
-    CB3D stop sound (): get_node("Sound_([INPUT,meow])").stop()  # stops that player
-    CB3D volume: (db_to_linear(get_tree().get_first_node_in_group("audio_players").volume_db) * 100.0)  # reporter; 0-100 % converted from the first registered player's volume_db
+    note: "resets pitch (ratio 1.0) and volume (0 db = 100 %) on every registered player"
+  is (sound) playing?:
+    inputs: {sound: meow}
+    shape: value
+    code: get_node("Sound_{sound}").playing
+    note: "reporter (bool); one stream per player - 'which sound' = which Sound_<name> child"
+  length of (sound):
+    inputs: {sound: meow}
+    shape: value
+    code: get_node("Sound_{sound}").stream.get_length()
+    note: "reporter; duration in seconds"
+  play all sounds:
+    code: get_tree().call_group("audio_players", "play")
+    note: "plays every registered player"
+  play sound (sound) starting at (seconds) seconds until done:
+    inputs: {sound: meow, seconds: 0}
+    code: get_node("Sound_{sound}").play({seconds})
+    note: "play(from_position) starts at the given offset"
+  play sound (sound) until done:
+    inputs: {sound: meow}
+    code: get_node("Sound_{sound}").play()
+    note: "see the header note about the wait step"
+  set (effect) effect to (value) (Sound):
+    inputs: {effect: pitch_scale, value: 1}
+    code: get_tree().call_group("audio_players", "set", "{effect}", {value})
+    note: "applies to every registered player (Scratch sound effects are per-sprite); pitch substituted as a linear ratio (2.0 = +1 octave)"
+  Set fade out to (seconds) seconds on (sound):
+    inputs: {sound: meow, seconds: 1}
+    code: create_tween().tween_property(get_node("Sound_{sound}"), "volume_db", -60.0, {seconds})
+    note: "closest: tween the player to -60 db over the given seconds (Scratch's fade is a stop-time setting)"
+  start sound (sound) at (seconds) seconds:
+    inputs: {sound: meow, seconds: 0}
+    code: get_node("Sound_{sound}").play({seconds})
+    note: "returns immediately (does not wait), like Scratch's start sound"
+  stop sound (sound):
+    inputs: {sound: meow}
+    code: get_node("Sound_{sound}").stop()
+    note: "stops that player"
+  volume:
+    shape: value
+    code: (db_to_linear(get_tree().get_first_node_in_group("audio_players").volume_db) * 100.0)
+    note: "reporter; 0-100 % converted from the first registered player's volume_db"

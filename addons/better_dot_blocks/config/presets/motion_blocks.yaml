@@ -1,6 +1,8 @@
-BDBC: True
+BDBC: 2
 # PenguinMod Motion category (25 blocks, exact Motion.txt order) converted to GDScript 4.x for Godot 4.x.
-# Semantics verified against PenguinMod-VM src/blocks/scratch3_motion.js (develop). One entry per block per category: 4 x 25 = 100.
+# Semantics verified against PenguinMod-VM src/blocks/scratch3_motion.js (develop).
+# Format: BDBC v2 - one entry per block; `code` applies to every node type, a Node2D/Node3D key overrides it,
+#   CharacterBody2D/3D fall back to Node2D/Node3D, and `~` marks a block as unavailable for that node type.
 # COORDINATES (2D): Scratch semantics preserved - Scratch y points up, Godot 2D y points down, so Scratch y maps to -Godot y
 #   (e.g. 'change y by 10' -> position.y -= 10; 'y position' -> -position.y). Scratch x is identical to Godot x.
 # DIRECTION (2D): Scratch direction D (0 = up, 90 = right, clockwise, range -180..180) maps to Godot rotation_degrees R = D - 90:
@@ -10,7 +12,7 @@ BDBC: True
 #   with yaw = -Scratch direction. Facing movement uses -transform.basis.z (includes pitch, per spec).
 # MOUSE (3D): 'mouse-pointer' = a point on the camera ray 10 units out:
 #   get_viewport().get_camera_3d().project_ray_origin(get_viewport().get_mouse_position()) + get_viewport().get_camera_3d().project_ray_normal(get_viewport().get_mouse_position()) * 10.0
-# DROPDOWNS: ([INPUT,<default-option>]) expands per chosen option; each block's comment lists the options and their expressions.
+# DROPDOWNS: a dropdown input's default is its first option's expression; each block's note lists the options and their expressions.
 #   Sprite targets resolve to sibling nodes under the same parent: get_node("../<SpriteName>").position.
 # INPUT AUTOFILLS (per spec): 10 for distances/positions, 15 for degrees, 1 for seconds, dropdown default option name.
 # PHYSICS (CB2D/CB3D): move blocks set velocity (units/second) and call move_and_slide() - speed per second instead of
@@ -21,22 +23,60 @@ BDBC: True
 # BOUNCE: 'if on edge, bounce' works on the node origin, not the sprite bounding box (Scratch fences the bounding box); it
 #   flips the heading away from the first edge touched in left/top/right/bottom order (PenguinMod picks the nearest edge)
 #   and clamps the origin into the viewport like PenguinMod's keepInFence.
-# SNIPPETS never declare variables (per spec); complex blocks recompute values inline. ([INPUT,X]) markers are template
-#   tokens, not GDScript - substituting the autofill (or the per-option expression for dropdowns) yields valid GDScript.
-# 3D equivalents that do not exist (screen edge, stage sides, 2D touching, 2D rotation styles) are null with the closest
-#   alternative in the comment. No block was dropped, renamed or merged.
+# SNIPPETS never declare variables (per spec); complex blocks recompute values inline. {input} placeholders are template
+#   tokens, not GDScript - substituting the default (or the per-option expression for dropdowns) yields valid GDScript.
+# 3D equivalents that do not exist (screen edge, stage sides, 2D touching, 2D rotation styles) are `~` with the closest
+#   alternative in the note. No block was dropped, renamed or merged.
 
-Categories:
-  Motion Node2D:
-    "N2D change by x: () y: ()": position += Vector2(([INPUT,10]), -([INPUT,10]))  # Scratch x/y deltas; y flipped (y-up stage)
-    N2D change x by (): position.x += ([INPUT,10])  # Scratch x == Godot x
-    N2D change y by (): position.y -= ([INPUT,10])  # Scratch +y is up = Godot -y
-    N2D direction: wrapf(rotation_degrees + 90.0, -180.0, 180.0)  # reporter (value block); Scratch 0=up/90=right, CW, -180..180
-    N2D glide () secs to (): create_tween().tween_property(self, "position", ([INPUT,get_global_mouse_position()]), ([INPUT,1]))  # dropdown: mouse-pointer -> get_global_mouse_position(); random position -> Vector2(randf_range(0.0, get_viewport_rect().size.x), randf_range(0.0, get_viewport_rect().size.y)); sprites -> get_node("../<SpriteName>").position; linear tween matches Scratch glide; await .finished to pause the script
-    "N2D glide () secs to x: () y: ()": create_tween().tween_property(self, "position", Vector2(([INPUT,10]), -([INPUT,10])), ([INPUT,1]))  # Scratch y flipped (y-up stage)
-    N2D go to (): position = ([INPUT,get_global_mouse_position()])  # dropdown: mouse-pointer -> get_global_mouse_position(); random position -> Vector2(randf_range(0.0, get_viewport_rect().size.x), randf_range(0.0, get_viewport_rect().size.y)); sprites -> get_node("../<SpriteName>").position
-    "N2D go to x: () y: ()": position = Vector2(([INPUT,10]), -([INPUT,10]))  # Scratch y flipped (y-up stage)
-    N2D if on edge, bounce: |  # node origin instead of the sprite bounding box; first edge touched wins (VM: nearest edge); clamp = keepInFence
+category: Motion
+node_types: [Node2D, CharacterBody2D, Node3D, CharacterBody3D]
+
+blocks:
+  "change by x: (dx) y: (dy)":
+    inputs: {dx: 10, dy: 10}
+    Node2D: position += Vector2({dx}, -{dy})
+    Node3D: position += Vector3({dx}, 0.0, -{dy})
+    note: "Scratch x/y deltas; y flipped (y-up stage) | CharacterBody2D/CharacterBody3D: direct position write = teleport (see PHYSICS note) | Node3D: y delta moves along -Z (north); height kept"
+  change x by (dx):
+    inputs: {dx: 10}
+    code: position.x += {dx}
+    note: "Scratch x == Godot x | CharacterBody2D/CharacterBody3D: direct position write = teleport (see PHYSICS note)"
+  change y by (dy):
+    inputs: {dy: 10}
+    Node2D: position.y -= {dy}
+    Node3D: position.z -= {dy}
+    note: "Scratch +y is up = Godot -y | CharacterBody2D: Scratch +y is up = Godot -y; direct position write = teleport (see PHYSICS note) | Node3D: Scratch +y = north = Godot -Z; height untouched | CharacterBody3D: Scratch +y = north = Godot -Z; direct position write = teleport (see PHYSICS note)"
+  direction:
+    shape: value
+    Node2D: wrapf(rotation_degrees + 90.0, -180.0, 180.0)
+    Node3D: wrapf(-rad_to_deg(rotation.y), -180.0, 180.0)
+    note: "reporter (value block); Scratch 0=up/90=right, CW, -180..180 | CharacterBody2D/CharacterBody3D: reporter (value block); identical to plain variant | Node3D: reporter (value block); yaw around Y, yaw = -Scratch direction"
+  glide (secs) secs to (to):
+    inputs: {to: get_global_mouse_position(), secs: 1}
+    Node2D: create_tween().tween_property(self, "position", {to}, {secs})
+    Node3D:
+      code: create_tween().tween_property(self, "position", {to}, {secs})
+      inputs: {to: BetterDotBlocksMotionLibrary.get_mouse_position_3d(self)}
+    note: "dropdown: mouse-pointer -> get_global_mouse_position(); random position -> Vector2(randf_range(0.0, get_viewport_rect().size.x), randf_range(0.0, get_viewport_rect().size.y)); sprites -> get_node(\"../<SpriteName>\").position; linear tween matches Scratch glide; await .finished to pause the script | CharacterBody2D/CharacterBody3D: same options; tweens position directly, so the body ignores collisions during the glide | Node3D: dropdown: mouse-pointer -> get_viewport().get_camera_3d().project_ray_origin(get_viewport().get_mouse_position()) + get_viewport().get_camera_3d().project_ray_normal(get_viewport().get_mouse_position()) * 10.0; random position -> Vector3(randf_range(-240.0, 240.0), position.y, randf_range(-180.0, 180.0)); sprites -> get_node(\"../<SpriteName>\").position"
+  "glide (secs) secs to x: (x) y: (y)":
+    inputs: {x: 10, y: 10, secs: 1}
+    Node2D: create_tween().tween_property(self, "position", Vector2({x}, -{y}), {secs})
+    Node3D: create_tween().tween_property(self, "position", Vector3({x}, position.y, -{y}), {secs})
+    note: "Scratch y flipped (y-up stage) | CharacterBody2D: Scratch y flipped; tweens position directly (see PHYSICS note) | Node3D: y -> -Z (north); node height kept | CharacterBody3D: y -> -Z; height kept; tweens position directly (see PHYSICS note)"
+  go to (to):
+    inputs: {to: get_global_mouse_position()}
+    Node2D: position = {to}
+    Node3D:
+      code: position = {to}
+      inputs: {to: BetterDotBlocksMotionLibrary.get_mouse_position_3d(self)}
+    note: "dropdown: mouse-pointer -> get_global_mouse_position(); random position -> Vector2(randf_range(0.0, get_viewport_rect().size.x), randf_range(0.0, get_viewport_rect().size.y)); sprites -> get_node(\"../<SpriteName>\").position | CharacterBody2D/CharacterBody3D: same options; direct position write = teleport (see PHYSICS note) | Node3D: dropdown: mouse-pointer -> get_viewport().get_camera_3d().project_ray_origin(get_viewport().get_mouse_position()) + get_viewport().get_camera_3d().project_ray_normal(get_viewport().get_mouse_position()) * 10.0; random position -> Vector3(randf_range(-240.0, 240.0), position.y, randf_range(-180.0, 180.0)); sprites -> get_node(\"../<SpriteName>\").position; sprites copy the full 3D position (VM copies only stage x/y)"
+  "go to x: (x) y: (y)":
+    inputs: {x: 10, y: 10}
+    Node2D: position = Vector2({x}, -{y})
+    Node3D: position = Vector3({x}, position.y, -{y})
+    note: "Scratch y flipped (y-up stage) | CharacterBody2D: Scratch y flipped; direct position write = teleport (see PHYSICS note) | Node3D: y -> -Z (north); height kept | CharacterBody3D: y -> -Z; height kept; direct position write = teleport (see PHYSICS note)"
+  if on edge, bounce:
+    Node2D: |
       if position.x <= 0.0:
           rotation = Vector2(maxf(0.2, absf(Vector2.RIGHT.rotated(rotation).x)), Vector2.RIGHT.rotated(rotation).y).angle()
       elif position.y <= 0.0:
@@ -46,127 +86,109 @@ Categories:
       elif position.y >= get_viewport_rect().size.y:
           rotation = Vector2(Vector2.RIGHT.rotated(rotation).x, -maxf(0.2, absf(Vector2.RIGHT.rotated(rotation).y))).angle()
       position = position.clamp(Vector2.ZERO, get_viewport_rect().size)
-    N2D if touching (), bounce: |  # dropdown: mouse-pointer -> get_global_mouse_position(); random position -> Vector2(randf_range(0.0, get_viewport_rect().size.x), randf_range(0.0, get_viewport_rect().size.y)); sprites -> get_node("../<SpriteName>").position; 16 px proximity stands in for sprite overlap (a plain Node2D has no collision shapes - use an Area2D signal for real touch tests); reverses the heading 180 deg where PenguinMod reflects off the contact point
-      if position.distance_to(([INPUT,get_global_mouse_position()])) <= 16.0:
+    Node3D: ~
+    note: "node origin instead of the sprite bounding box; first edge touched wins (VM: nearest edge); clamp = keepInFence | CharacterBody2D: same snippet; flips the heading only - recompute velocity from rotation on the next move block | Node3D: no screen/stage edges in 3D; closest alternative: invisible Area3D walls at the world bounds, or a bounds check on position.x/z that reflects rotation.y | CharacterBody3D: no screen/stage edges in 3D; closest alternative: Area3D walls at the world bounds, or reflect velocity on a bounds check"
+  if touching (sprite), bounce:
+    inputs: {sprite: get_global_mouse_position()}
+    Node2D: |
+      if position.distance_to({sprite}) <= 16.0:
           rotation += PI
       position = position.clamp(Vector2.ZERO, get_viewport_rect().size)
-    N2D move () () steps: position += ([INPUT,10]) * ([INPUT,Vector2.UP.rotated(rotation)])  # dropdown up/down: up -> Vector2.UP.rotated(rotation), down -> Vector2.DOWN.rotated(rotation); VM turns 90 deg CCW, moves, turns back = strafe perpendicular to facing (up = the sprite's left)
-    N2D move () steps: position += ([INPUT,10]) * (Vector2.RIGHT.rotated(rotation))  # facing movement, 2D plain (per spec)
-    N2D move back () steps: position -= ([INPUT,10]) * (Vector2.RIGHT.rotated(rotation))  # VM negates the steps of 'move () steps'
-    N2D move to stage (): position = ([INPUT,Vector2(0.0, get_viewport_rect().size.y)])  # 9 options (VM STAGE_ALIGNMENT): corners -> Vector2.ZERO / get_viewport_rect().size, edges -> midpoints, middle -> get_viewport_rect().size / 2.0; VM also snaps the sprite bounding box flush to the edge, which needs the sprite size (not available here)
-    N2D point in random direction: rotation_degrees = randf_range(-180.0, 180.0) - 90.0  # VM picks integer degrees (round(random * 360) - 180); randf_range is continuous
-    N2D point towards (): rotation_degrees = rad_to_deg((([INPUT,get_global_mouse_position()]) - position).angle())  # dropdown: mouse-pointer -> get_global_mouse_position(); sprites -> get_node("../<SpriteName>").position; angle() is already in -180..180
-    "N2D point towards x: () y: ()": rotation_degrees = rad_to_deg((Vector2(([INPUT,10]), -([INPUT,10])) - position).angle())  # Scratch y flipped (y-up stage)
-    N2D set rotation style (): ([INPUT,pass])  # whole-statement dropdown: all-around -> pass (Godot's default is free rotation); left-right -> scale.x = absf(scale.x) if absf(wrapf(rotation_degrees + 90.0, -180.0, 180.0)) <= 90.0 else -absf(scale.x); don't rotate -> none (direction lives in rotation here; needs a child visual rotated separately)
-    N2D set x to (): position.x = ([INPUT,10])  # Scratch x == Godot x
-    N2D set y to (): position.y = -([INPUT,10])  # Scratch +y is up = Godot -y
-    N2D turn around: rotation_degrees += 180.0  # VM: turn right 180 degrees
-    N2D turn clockwise () degrees: rotation_degrees += ([INPUT,15])  # per spec
-    N2D turn counterclockwise () degrees: rotation_degrees -= ([INPUT,15])  # per spec
-    N2D x position: position.x  # reporter (value block)
-    N2D y position: -position.y  # reporter (value block); Scratch y-up -> negated Godot y
-
-  Motion CharacterBody2D:
-    "CB2D change by x: () y: ()": position += Vector2(([INPUT,10]), -([INPUT,10]))  # direct position write = teleport (see PHYSICS note)
-    CB2D change x by (): position.x += ([INPUT,10])  # direct position write = teleport (see PHYSICS note)
-    CB2D change y by (): position.y -= ([INPUT,10])  # Scratch +y is up = Godot -y; direct position write = teleport (see PHYSICS note)
-    CB2D direction: wrapf(rotation_degrees + 90.0, -180.0, 180.0)  # reporter (value block); identical to plain variant
-    CB2D glide () secs to (): create_tween().tween_property(self, "position", ([INPUT,get_global_mouse_position()]), ([INPUT,1]))  # same options; tweens position directly, so the body ignores collisions during the glide
-    "CB2D glide () secs to x: () y: ()": create_tween().tween_property(self, "position", Vector2(([INPUT,10]), -([INPUT,10])), ([INPUT,1]))  # Scratch y flipped; tweens position directly (see PHYSICS note)
-    CB2D go to (): position = ([INPUT,get_global_mouse_position()])  # same options; direct position write = teleport (see PHYSICS note)
-    "CB2D go to x: () y: ()": position = Vector2(([INPUT,10]), -([INPUT,10]))  # Scratch y flipped; direct position write = teleport (see PHYSICS note)
-    CB2D if on edge, bounce: |  # same snippet; flips the heading only - recompute velocity from rotation on the next move block
-      if position.x <= 0.0:
-          rotation = Vector2(maxf(0.2, absf(Vector2.RIGHT.rotated(rotation).x)), Vector2.RIGHT.rotated(rotation).y).angle()
-      elif position.y <= 0.0:
-          rotation = Vector2(Vector2.RIGHT.rotated(rotation).x, maxf(0.2, absf(Vector2.RIGHT.rotated(rotation).y))).angle()
-      elif position.x >= get_viewport_rect().size.x:
-          rotation = Vector2(-maxf(0.2, absf(Vector2.RIGHT.rotated(rotation).x)), Vector2.RIGHT.rotated(rotation).y).angle()
-      elif position.y >= get_viewport_rect().size.y:
-          rotation = Vector2(Vector2.RIGHT.rotated(rotation).x, -maxf(0.2, absf(Vector2.RIGHT.rotated(rotation).y))).angle()
-      position = position.clamp(Vector2.ZERO, get_viewport_rect().size)
-    CB2D if touching (), bounce: |  # same options and snippet; heading flip only - velocity is recomputed on the next move block
-      if position.distance_to(([INPUT,get_global_mouse_position()])) <= 16.0:
-          rotation += PI
-      position = position.clamp(Vector2.ZERO, get_viewport_rect().size)
-    CB2D move () () steps: |  # same up/down vectors as N2D; steps treated as speed (see PHYSICS note)
-      velocity = ([INPUT,10]) * ([INPUT,Vector2.UP.rotated(rotation)])
+    Node3D: ~
+    note: "dropdown: mouse-pointer -> get_global_mouse_position(); random position -> Vector2(randf_range(0.0, get_viewport_rect().size.x), randf_range(0.0, get_viewport_rect().size.y)); sprites -> get_node(\"../<SpriteName>\").position; 16 px proximity stands in for sprite overlap (a plain Node2D has no collision shapes - use an Area2D signal for real touch tests); reverses the heading 180 deg where PenguinMod reflects off the contact point | CharacterBody2D: same options and snippet; heading flip only - velocity is recomputed on the next move block | Node3D: touching needs collision queries; closest alternative: Area3D body_entered signal -> rotate_y(PI) | CharacterBody3D: touching needs collision queries; closest alternative: Area3D body_entered signal -> velocity = -velocity"
+  move (steps) (direction) steps:
+    inputs: {steps: 10, direction: Vector2.UP.rotated(rotation)}
+    Node2D: position += {steps} * {direction}
+    CharacterBody2D: |
+      velocity = {steps} * {direction}
       move_and_slide()
-    CB2D move () steps: |  # steps treated as speed (units/s): per-second velocity + move_and_slide() instead of Scratch's per-call distance
-      velocity = ([INPUT,10]) * (Vector2.RIGHT.rotated(rotation))
+    Node3D:
+      code: position += {steps} * {direction}
+      inputs: {direction: -transform.basis.x}
+    CharacterBody3D:
+      code: |
+        velocity = {steps} * {direction}
+        move_and_slide()
+      inputs: {direction: -transform.basis.x}
+    note: "dropdown up/down: up -> Vector2.UP.rotated(rotation), down -> Vector2.DOWN.rotated(rotation); VM turns 90 deg CCW, moves, turns back = strafe perpendicular to facing (up = the sprite's left) | CharacterBody2D: same up/down vectors as N2D; steps treated as speed (see PHYSICS note) | Node3D: dropdown up/down: up -> -transform.basis.x (left of facing), down -> transform.basis.x (VM strafes perpendicular in the stage plane) | CharacterBody3D: same up/down vectors as N3D; steps treated as speed (see PHYSICS note)"
+  move (steps) steps:
+    inputs: {steps: 10}
+    Node2D: position += {steps} * (Vector2.RIGHT.rotated(rotation))
+    CharacterBody2D: |
+      velocity = {steps} * (Vector2.RIGHT.rotated(rotation))
       move_and_slide()
-    CB2D move back () steps: |  # negated facing velocity; speed per second (see PHYSICS note)
-      velocity = -(([INPUT,10]) * (Vector2.RIGHT.rotated(rotation)))
+    Node3D: position += {steps} * (-transform.basis.z)
+    CharacterBody3D: |
+      velocity = {steps} * (-transform.basis.z)
       move_and_slide()
-    CB2D move to stage (): position = ([INPUT,Vector2(0.0, get_viewport_rect().size.y)])  # same viewport points; direct position write = teleport (see PHYSICS note)
-    CB2D point in random direction: rotation_degrees = randf_range(-180.0, 180.0) - 90.0  # identical to plain variant
-    CB2D point towards (): rotation_degrees = rad_to_deg((([INPUT,get_global_mouse_position()]) - position).angle())  # same options; identical to plain variant
-    "CB2D point towards x: () y: ()": rotation_degrees = rad_to_deg((Vector2(([INPUT,10]), -([INPUT,10])) - position).angle())  # Scratch y flipped; identical to plain variant
-    CB2D set rotation style (): ([INPUT,pass])  # same per-style statements as N2D
-    CB2D set x to (): position.x = ([INPUT,10])  # direct position write = teleport (see PHYSICS note)
-    CB2D set y to (): position.y = -([INPUT,10])  # Scratch +y is up = Godot -y; direct position write = teleport (see PHYSICS note)
-    CB2D turn around: rotation_degrees += 180.0  # identical to plain variant
-    CB2D turn clockwise () degrees: rotation_degrees += ([INPUT,15])  # identical to plain variant
-    CB2D turn counterclockwise () degrees: rotation_degrees -= ([INPUT,15])  # identical to plain variant
-    CB2D x position: position.x  # reporter (value block); identical to plain variant
-    CB2D y position: -position.y  # reporter (value block); identical to plain variant
-
-  Motion Node3D:
-    "N3D change by x: () y: ()": position += Vector3(([INPUT,10]), 0.0, -([INPUT,10]))  # y delta moves along -Z (north); height kept
-    N3D change x by (): position.x += ([INPUT,10])  # Scratch x == Godot x
-    N3D change y by (): position.z -= ([INPUT,10])  # Scratch +y = north = Godot -Z; height untouched
-    N3D direction: wrapf(-rad_to_deg(rotation.y), -180.0, 180.0)  # reporter (value block); yaw around Y, yaw = -Scratch direction
-    N3D glide () secs to (): create_tween().tween_property(self, "position", ([INPUT,BetterDotBlocksMotionLibrary.get_mouse_position_3d(self)]), ([INPUT,1]))  # dropdown: mouse-pointer -> get_viewport().get_camera_3d().project_ray_origin(get_viewport().get_mouse_position()) + get_viewport().get_camera_3d().project_ray_normal(get_viewport().get_mouse_position()) * 10.0; random position -> Vector3(randf_range(-240.0, 240.0), position.y, randf_range(-180.0, 180.0)); sprites -> get_node("../<SpriteName>").position
-    "N3D glide () secs to x: () y: ()": create_tween().tween_property(self, "position", Vector3(([INPUT,10]), position.y, -([INPUT,10])), ([INPUT,1]))  # y -> -Z (north); node height kept
-    N3D go to (): position = ([INPUT,BetterDotBlocksMotionLibrary.get_mouse_position_3d(self)])  # dropdown: mouse-pointer -> get_viewport().get_camera_3d().project_ray_origin(get_viewport().get_mouse_position()) + get_viewport().get_camera_3d().project_ray_normal(get_viewport().get_mouse_position()) * 10.0; random position -> Vector3(randf_range(-240.0, 240.0), position.y, randf_range(-180.0, 180.0)); sprites -> get_node("../<SpriteName>").position; sprites copy the full 3D position (VM copies only stage x/y)
-    "N3D go to x: () y: ()": position = Vector3(([INPUT,10]), position.y, -([INPUT,10]))  # y -> -Z (north); height kept
-    N3D if on edge, bounce: null  # no screen/stage edges in 3D; closest alternative: invisible Area3D walls at the world bounds, or a bounds check on position.x/z that reflects rotation.y
-    N3D if touching (), bounce: null  # touching needs collision queries; closest alternative: Area3D body_entered signal -> rotate_y(PI)
-    N3D move () () steps: position += ([INPUT,10]) * ([INPUT,-transform.basis.x])  # dropdown up/down: up -> -transform.basis.x (left of facing), down -> transform.basis.x (VM strafes perpendicular in the stage plane)
-    N3D move () steps: position += ([INPUT,10]) * (-transform.basis.z)  # facing movement, 3D plain (per spec)
-    N3D move back () steps: position -= ([INPUT,10]) * (-transform.basis.z)  # VM negates the steps of 'move () steps'
-    N3D move to stage (): null  # no stage/screen in 3D; closest alternative: teleport to fixed world positions on the ground plane (e.g. 'middle' -> position = Vector3(0.0, position.y, 0.0))
-    N3D point in random direction: rotation.y = deg_to_rad(randf_range(-180.0, 180.0))  # uniform yaw (yaw = -Scratch direction; the sign is irrelevant for a uniform pick)
-    N3D point towards (): look_at(([INPUT,BetterDotBlocksMotionLibrary.get_mouse_position_3d(self)]))  # dropdown: mouse-pointer -> get_viewport().get_camera_3d().project_ray_origin(get_viewport().get_mouse_position()) + get_viewport().get_camera_3d().project_ray_normal(get_viewport().get_mouse_position()) * 10.0; sprites -> get_node("../<SpriteName>").position; errors when the target sits exactly on the node's position; aims -Z fully at the target (pitch included - the 2D block is yaw-only)
-    "N3D point towards x: () y: ()": look_at(Vector3(([INPUT,10]), position.y, -([INPUT,10])))  # aims at the mapped ground point at the node's own height; errors when it equals the node's position
-    N3D set rotation style (): null  # no 2D rotation styles in 3D; closest alternative: zero out rotation.x / rotation.z after turning, or Billboard mode on the visual mesh
-    N3D set x to (): position.x = ([INPUT,10])  # Scratch x == Godot x
-    N3D set y to (): position.z = -([INPUT,10])  # Scratch +y = north = Godot -Z; height untouched
-    N3D turn around: rotate_y(PI)  # 180 deg yaw around Y
-    N3D turn clockwise () degrees: rotate_y(-deg_to_rad(([INPUT,15])))  # clockwise = Scratch direction+ = yaw- (yaw around Y, per spec)
-    N3D turn counterclockwise () degrees: rotate_y(deg_to_rad(([INPUT,15])))  # counterclockwise = Scratch direction- = yaw+ (yaw around Y, per spec)
-    N3D x position: position.x  # reporter (value block)
-    N3D y position: -position.z  # reporter (value block); Scratch y = north = Godot -Z
-
-  Motion CharacterBody3D:
-    "CB3D change by x: () y: ()": position += Vector3(([INPUT,10]), 0.0, -([INPUT,10]))  # direct position write = teleport (see PHYSICS note)
-    CB3D change x by (): position.x += ([INPUT,10])  # direct position write = teleport (see PHYSICS note)
-    CB3D change y by (): position.z -= ([INPUT,10])  # Scratch +y = north = Godot -Z; direct position write = teleport (see PHYSICS note)
-    CB3D direction: wrapf(-rad_to_deg(rotation.y), -180.0, 180.0)  # reporter (value block); identical to plain variant
-    CB3D glide () secs to (): create_tween().tween_property(self, "position", ([INPUT,BetterDotBlocksMotionLibrary.get_mouse_position_3d(self)]), ([INPUT,1]))  # same options; tweens position directly, so the body ignores collisions during the glide
-    "CB3D glide () secs to x: () y: ()": create_tween().tween_property(self, "position", Vector3(([INPUT,10]), position.y, -([INPUT,10])), ([INPUT,1]))  # y -> -Z; height kept; tweens position directly (see PHYSICS note)
-    CB3D go to (): position = ([INPUT,BetterDotBlocksMotionLibrary.get_mouse_position_3d(self)])  # same options; direct position write = teleport (see PHYSICS note)
-    "CB3D go to x: () y: ()": position = Vector3(([INPUT,10]), position.y, -([INPUT,10]))  # y -> -Z; height kept; direct position write = teleport (see PHYSICS note)
-    CB3D if on edge, bounce: null  # no screen/stage edges in 3D; closest alternative: Area3D walls at the world bounds, or reflect velocity on a bounds check
-    CB3D if touching (), bounce: null  # touching needs collision queries; closest alternative: Area3D body_entered signal -> velocity = -velocity
-    CB3D move () () steps: |  # same up/down vectors as N3D; steps treated as speed (see PHYSICS note)
-      velocity = ([INPUT,10]) * ([INPUT,-transform.basis.x])
+    note: "facing movement, 2D plain (per spec) | CharacterBody2D/CharacterBody3D: steps treated as speed (units/s): per-second velocity + move_and_slide() instead of Scratch's per-call distance | Node3D: facing movement, 3D plain (per spec)"
+  move back (steps) steps:
+    inputs: {steps: 10}
+    Node2D: position -= {steps} * (Vector2.RIGHT.rotated(rotation))
+    CharacterBody2D: |
+      velocity = -({steps} * (Vector2.RIGHT.rotated(rotation)))
       move_and_slide()
-    CB3D move () steps: |  # steps treated as speed (units/s): per-second velocity + move_and_slide() instead of Scratch's per-call distance
-      velocity = ([INPUT,10]) * (-transform.basis.z)
+    Node3D: position -= {steps} * (-transform.basis.z)
+    CharacterBody3D: |
+      velocity = -({steps} * (-transform.basis.z))
       move_and_slide()
-    CB3D move back () steps: |  # negated facing velocity; speed per second (see PHYSICS note)
-      velocity = -(([INPUT,10]) * (-transform.basis.z))
-      move_and_slide()
-    CB3D move to stage (): null  # no stage/screen in 3D; closest alternative: teleport to fixed world positions on the ground plane
-    CB3D point in random direction: rotation.y = deg_to_rad(randf_range(-180.0, 180.0))  # identical to plain variant
-    CB3D point towards (): look_at(([INPUT,BetterDotBlocksMotionLibrary.get_mouse_position_3d(self)]))  # same options; errors when the target sits exactly on the node's position
-    "CB3D point towards x: () y: ()": look_at(Vector3(([INPUT,10]), position.y, -([INPUT,10])))  # aims at the mapped ground point at the node's own height; errors when it equals the node's position
-    CB3D set rotation style (): null  # no 2D rotation styles in 3D; closest alternative: zero out rotation.x / rotation.z after turning
-    CB3D set x to (): position.x = ([INPUT,10])  # direct position write = teleport (see PHYSICS note)
-    CB3D set y to (): position.z = -([INPUT,10])  # Scratch +y = north = Godot -Z; direct position write = teleport (see PHYSICS note)
-    CB3D turn around: rotate_y(PI)  # 180 deg yaw around Y
-    CB3D turn clockwise () degrees: rotate_y(-deg_to_rad(([INPUT,15])))  # identical to plain variant
-    CB3D turn counterclockwise () degrees: rotate_y(deg_to_rad(([INPUT,15])))  # identical to plain variant
-    CB3D x position: position.x  # reporter (value block); identical to plain variant
-    CB3D y position: -position.z  # reporter (value block); identical to plain variant
+    note: "VM negates the steps of 'move () steps' | CharacterBody2D/CharacterBody3D: negated facing velocity; speed per second (see PHYSICS note)"
+  move to stage (alignment):
+    inputs: {alignment: Vector2(0.0, get_viewport_rect().size.y)}
+    Node2D: position = {alignment}
+    Node3D: ~
+    note: "9 options (VM STAGE_ALIGNMENT): corners -> Vector2.ZERO / get_viewport_rect().size, edges -> midpoints, middle -> get_viewport_rect().size / 2.0; VM also snaps the sprite bounding box flush to the edge, which needs the sprite size (not available here) | CharacterBody2D: same viewport points; direct position write = teleport (see PHYSICS note) | Node3D: no stage/screen in 3D; closest alternative: teleport to fixed world positions on the ground plane (e.g. 'middle' -> position = Vector3(0.0, position.y, 0.0)) | CharacterBody3D: no stage/screen in 3D; closest alternative: teleport to fixed world positions on the ground plane"
+  point in random direction:
+    Node2D: rotation_degrees = randf_range(-180.0, 180.0) - 90.0
+    Node3D: rotation.y = deg_to_rad(randf_range(-180.0, 180.0))
+    note: "VM picks integer degrees (round(random * 360) - 180); randf_range is continuous | CharacterBody2D/CharacterBody3D: identical to plain variant | Node3D: uniform yaw (yaw = -Scratch direction; the sign is irrelevant for a uniform pick)"
+  point towards (towards):
+    inputs: {towards: get_global_mouse_position()}
+    Node2D: rotation_degrees = rad_to_deg(({towards} - position).angle())
+    Node3D:
+      code: look_at({towards})
+      inputs: {towards: BetterDotBlocksMotionLibrary.get_mouse_position_3d(self)}
+    note: "dropdown: mouse-pointer -> get_global_mouse_position(); sprites -> get_node(\"../<SpriteName>\").position; angle() is already in -180..180 | CharacterBody2D: same options; identical to plain variant | Node3D: dropdown: mouse-pointer -> get_viewport().get_camera_3d().project_ray_origin(get_viewport().get_mouse_position()) + get_viewport().get_camera_3d().project_ray_normal(get_viewport().get_mouse_position()) * 10.0; sprites -> get_node(\"../<SpriteName>\").position; errors when the target sits exactly on the node's position; aims -Z fully at the target (pitch included - the 2D block is yaw-only) | CharacterBody3D: same options; errors when the target sits exactly on the node's position"
+  "point towards x: (x) y: (y)":
+    inputs: {x: 10, y: 10}
+    Node2D: rotation_degrees = rad_to_deg((Vector2({x}, -{y}) - position).angle())
+    Node3D: look_at(Vector3({x}, position.y, -{y}))
+    note: "Scratch y flipped (y-up stage) | CharacterBody2D: Scratch y flipped; identical to plain variant | Node3D/CharacterBody3D: aims at the mapped ground point at the node's own height; errors when it equals the node's position"
+  set rotation style (style):
+    inputs: {style: pass}
+    Node2D: |
+      {style}
+    Node3D: ~
+    note: "whole-statement dropdown: all-around -> pass (Godot's default is free rotation); left-right -> scale.x = absf(scale.x) if absf(wrapf(rotation_degrees + 90.0, -180.0, 180.0)) <= 90.0 else -absf(scale.x); don't rotate -> none (direction lives in rotation here; needs a child visual rotated separately) | CharacterBody2D: same per-style statements as N2D | Node3D: no 2D rotation styles in 3D; closest alternative: zero out rotation.x / rotation.z after turning, or Billboard mode on the visual mesh | CharacterBody3D: no 2D rotation styles in 3D; closest alternative: zero out rotation.x / rotation.z after turning"
+  set x to (x):
+    inputs: {x: 10}
+    code: position.x = {x}
+    note: "Scratch x == Godot x | CharacterBody2D/CharacterBody3D: direct position write = teleport (see PHYSICS note)"
+  set y to (y):
+    inputs: {y: 10}
+    Node2D: position.y = -{y}
+    Node3D: position.z = -{y}
+    note: "Scratch +y is up = Godot -y | CharacterBody2D: Scratch +y is up = Godot -y; direct position write = teleport (see PHYSICS note) | Node3D: Scratch +y = north = Godot -Z; height untouched | CharacterBody3D: Scratch +y = north = Godot -Z; direct position write = teleport (see PHYSICS note)"
+  turn around:
+    Node2D: rotation_degrees += 180.0
+    Node3D: rotate_y(PI)
+    note: "VM: turn right 180 degrees | CharacterBody2D: identical to plain variant | Node3D/CharacterBody3D: 180 deg yaw around Y"
+  turn clockwise (degrees) degrees:
+    inputs: {degrees: 15}
+    Node2D: rotation_degrees += {degrees}
+    Node3D: rotate_y(-deg_to_rad({degrees}))
+    note: "per spec | CharacterBody2D/CharacterBody3D: identical to plain variant | Node3D: clockwise = Scratch direction+ = yaw- (yaw around Y, per spec)"
+  turn counterclockwise (degrees) degrees:
+    inputs: {degrees: 15}
+    Node2D: rotation_degrees -= {degrees}
+    Node3D: rotate_y(deg_to_rad({degrees}))
+    note: "per spec | CharacterBody2D/CharacterBody3D: identical to plain variant | Node3D: counterclockwise = Scratch direction- = yaw+ (yaw around Y, per spec)"
+  x position:
+    shape: value
+    code: position.x
+    note: "reporter (value block) | CharacterBody2D/CharacterBody3D: reporter (value block); identical to plain variant"
+  y position:
+    shape: value
+    Node2D: -position.y
+    Node3D: -position.z
+    note: "reporter (value block); Scratch y-up -> negated Godot y | CharacterBody2D/CharacterBody3D: reporter (value block); identical to plain variant | Node3D: reporter (value block); Scratch y = north = Godot -Z"

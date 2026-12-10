@@ -26,6 +26,9 @@ class TemplateIdentity extends RefCounted:
 
 class TemplateFormat extends RefCounted:
 	var palette_label_segments: Array[String] = []
+	## Which socket each palette label slot shows, when the label names inputs in another order
+	## than the code uses them (`glide (secs) secs to (to)` vs `tween(..., {to}, {secs})`). Empty: in order.
+	var palette_socket_order: Array[int] = []
 	var label_segments: Array[String] = []
 	var socket_placeholders: Array[String] = []
 	var default_socket_values: Array[String] = []

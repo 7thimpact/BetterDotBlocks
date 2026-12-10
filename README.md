@@ -15,6 +15,7 @@
 - **Live Errors & Warnings:**
   - A comment after code on the same line (`pass # Replace with function body.`) no longer turns the line into one raw block: the code becomes its normal block and the comment is shown in grey beside it, then written back unchanged.
   - **Stacks and multi-select:** dragging a block brings every block below it in the same body, like a Scratch stack (at the script's top level a stack stops before the next function, so one line never drags the rest of the file). Hold `Ctrl` (`Cmd` on macOS) when you start the drag to move just that block. `Shift`/`Ctrl`/`Cmd`-click blocks, or drag a box over empty canvas space, to select several blocks; dragging any of them moves them together, and `Delete`, `Backspace` or dropping them on the palette removes them all. Click empty space to clear the selection.
+  - **Broadcasts** are global and can carry content: `broadcast ()` / `broadcast () with ()` (and their `and wait` versions) reach every node in the running game that has a **when I receive ()** block for that message, with no groups or setup. The sent value arrives as `content` (the **received content** block). The Events category shows for every script type.
   - Variables come as `var () = ()`, `var () := ()` and `var (): (Type) = ()` blocks. Right-click any `var` / `const` block and pick **Variable Type** to switch it between untyped (`=`), inferred (`:=`) or an explicit type: the menu suggests the type of the current value first (for example `int` for `0` or `String` for `"hi"`), then common types.
   - The block view's line gutter shows a **red dot** on every line Godot reports an error for and a **yellow dot** on lines with warnings, updating within about a second of each edit. Hover a dot to read Godot's messages for that line (warnings include their code, such as `UNUSED_VARIABLE`).
 - **Block Search & Pinned Blocks:**
@@ -29,23 +30,36 @@
   - Drop any number of `.yaml` / `.yml` preset files with `BDBC: True` into `addons/better_dot_blocks/config/` (or `config/presets/`).
   - Files load recursively from `config/`, subfolders first, so top-level files such as `config.yaml` load last. Categories with the same title in several files merge, and a block key redefined in a later file replaces the earlier block.
   - Ships with **9 PenguinMod/Scratch-to-GDScript 4.x preset packs** (`motion`, `looks`, `sound`, `events`, `control`, `sensing`, `operators`, `variables`, `lists` across `Node2D`, `CharacterBody2D`, `Node3D`, and `CharacterBody3D`), automatically filtered by the script's `extends` type or selectable via the palette filter dropdown.
-  - Friendly palette labels (such as `N2D move () steps`) display autofilled `[INPUT,10]` sockets in the menu and expand into real GDScript blocks on the canvas.
+  - Friendly palette labels (such as `move () steps`) show each input's default in its socket and expand into real GDScript blocks on the canvas.
 
-## Custom YAML Config Format (`BDBC: True`)
+## Custom YAML Config Format (`BDBC: 2`)
 
-Create any `.yaml` file inside `addons/better_dot_blocks/config/`:
+Create any `.yaml` file inside `addons/better_dot_blocks/config/`. Each block is written once:
 
 ```yaml
-BDBC: True
+BDBC: 2
+category: Motion
+node_types: [Node2D, CharacterBody2D, Node3D, CharacterBody3D]   # or `any`: shown for every script
 
-Categories:
-  Motion Node2D:
-    N2D move () steps: position += ([INPUT,10]) * (Vector2.RIGHT.rotated(rotation))
-  Motion CharacterBody2D:
-    CB2D move () steps: |
-      velocity = ([INPUT,10]) * (Vector2.RIGHT.rotated(rotation))
+blocks:
+  move (steps) steps:                 # (steps) is a socket in the label
+    inputs: {steps: 10}               # default value of each input (GDScript, written as-is)
+    code: position += {steps} * Vector2.RIGHT.rotated(rotation)   # {steps} is where the value goes
+    CharacterBody2D: |                # per-node-type code, only where it differs
+      velocity = {steps} * Vector2.RIGHT.rotated(rotation)
       move_and_slide()
+    Node3D: ~                         # `~` = not available for that node type
+    note: "shown in the block's tooltip"
+  x position:
+    shape: value                      # value (reporter), statement, c-block or hat; lines ending in `:` are C-blocks
+    code: position.x
+  facing: Vector2.RIGHT.rotated(rotation)   # shorthand: a label with only shared code
 ```
+
+- `CharacterBody2D` falls back to `Node2D`, then to `code`; `CharacterBody3D` falls back to `Node3D`, then to `code`.
+- A node-type key can also be a map with its own `code`, `inputs` overrides and `note`, e.g. a different default for 3D.
+- Inputs may appear in the code in any order; the palette still shows each default in its label slot.
+- Older `BDBC: True` files still load unchanged.
 
 ### Runtime helpers used by presets
 
@@ -58,6 +72,7 @@ Some Scratch/PenguinMod blocks have no one-line GDScript equivalent. Presets cal
 | `BetterDotBlocksSpeechLibrary` | `speak_text`, `stop_speaking` (prints, and speaks when `audio/general/text_to_speech` is enabled) |
 | `BetterDotBlocksMotionLibrary` | `get_mouse_position_3d` |
 | `BetterDotBlocksControlLibrary` | `wait_seconds_or_until` (checks every frame, and stops quietly if the node is freed) |
+| `BetterDotBlocksBroadcasts` | `broadcast(message, content)`, `broadcast_and_wait(message, content)` (global: reaches every node in the running scene tree that has `_on_broadcast_<message>(content)`, which is what the **when I receive ()** block writes) |
 
 Scratch loops yield every frame but GDScript loops do not, so the preset `forever` and `while ()` blocks start their body with `await get_tree().process_frame`. That keeps an endless loop from freezing the game. Start such loops from a `_ready`-style hat (`when flag clicked`), not from `_process`, which would start a new loop every frame. `repeat ()` always ends, so it stays synchronous.
 

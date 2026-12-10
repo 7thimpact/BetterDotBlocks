@@ -1,40 +1,39 @@
-BDBC: True
-# Variables PenguinMod category (5 blocks, exact Variables.txt order) converted to GDScript 4.x, same format as motion_blocks.yaml.
-# One entry per block per node-type category (4 x 5 = 20); entry keys keep the exact block label; multi-statement snippets use | literals.
-# VARIABLES: variables compile to GDScript identifiers on the node script - the ([INPUT,...]) marker substitutes to the variable name as an
+BDBC: 2
+# Variables PenguinMod category (5 blocks, exact Variables.txt order) converted to GDScript 4.x.
+# Format: BDBC v2 - one entry per block; `code` applies to every node type, a Node2D/Node3D key overrides it,
+#   CharacterBody2D/3D fall back to Node2D/Node3D, and `~` marks a block as unavailable for that node type.
+# VARIABLES: variables compile to GDScript identifiers on the node script - the {variable} input substitutes to the variable name as an
 #   identifier (default my_variable); declare each variable first with the 'make a variable' block (`var my_variable = 0`). The default is a
 #   valid identifier so literal substitution always yields valid GDScript.
-# show/hide variable = Scratch's stage monitor UI; there is no Godot equivalent -> null.
+# show/hide variable = Scratch's stage monitor UI; there is no Godot equivalent -> ~.
 
-Categories:
-  Variables Node2D:
-    N2D make a variable () = (): var ([INPUT,my_variable]) = ([INPUT,0])  # declares the variable (Scratch's Make a Variable); place it at the top level, outside any func, to share it between functions
-    N2D () (Variables): ([INPUT,my_variable])  # reporter (value block); substitutes to the variable identifier
-    N2D change () by (): ([INPUT,my_variable]) += ([INPUT,1])  # identifier assignment (see header)
-    N2D hide variable (): null  # stage monitor UI; closest alternative: hide a Label node bound to this variable
-    N2D set () to (): ([INPUT,my_variable]) = ([INPUT,0])  # identifier assignment (see header)
-    N2D show variable (): null  # stage monitor UI; closest alternative: show a Label node bound to this variable
+category: Variables
+node_types: [Node2D, CharacterBody2D, Node3D, CharacterBody3D]
 
-  Variables CharacterBody2D:
-    CB2D make a variable () = (): var ([INPUT,my_variable]) = ([INPUT,0])  # declares the variable (Scratch's Make a Variable); place it at the top level, outside any func, to share it between functions
-    CB2D () (Variables): ([INPUT,my_variable])  # reporter (value block); substitutes to the variable identifier
-    CB2D change () by (): ([INPUT,my_variable]) += ([INPUT,1])  # identifier assignment (see header)
-    CB2D hide variable (): null  # stage monitor UI; closest alternative: hide a Label node bound to this variable
-    CB2D set () to (): ([INPUT,my_variable]) = ([INPUT,0])  # identifier assignment (see header)
-    CB2D show variable (): null  # stage monitor UI; closest alternative: show a Label node bound to this variable
-
-  Variables Node3D:
-    N3D make a variable () = (): var ([INPUT,my_variable]) = ([INPUT,0])  # declares the variable (Scratch's Make a Variable); place it at the top level, outside any func, to share it between functions
-    N3D () (Variables): ([INPUT,my_variable])  # reporter (value block); substitutes to the variable identifier
-    N3D change () by (): ([INPUT,my_variable]) += ([INPUT,1])  # identifier assignment (see header)
-    N3D hide variable (): null  # stage monitor UI; closest alternative: hide a Label node bound to this variable
-    N3D set () to (): ([INPUT,my_variable]) = ([INPUT,0])  # identifier assignment (see header)
-    N3D show variable (): null  # stage monitor UI; closest alternative: show a Label node bound to this variable
-
-  Variables CharacterBody3D:
-    CB3D make a variable () = (): var ([INPUT,my_variable]) = ([INPUT,0])  # declares the variable (Scratch's Make a Variable); place it at the top level, outside any func, to share it between functions
-    CB3D () (Variables): ([INPUT,my_variable])  # reporter (value block); substitutes to the variable identifier
-    CB3D change () by (): ([INPUT,my_variable]) += ([INPUT,1])  # identifier assignment (see header)
-    CB3D hide variable (): null  # stage monitor UI; closest alternative: hide a Label node bound to this variable
-    CB3D set () to (): ([INPUT,my_variable]) = ([INPUT,0])  # identifier assignment (see header)
-    CB3D show variable (): null  # stage monitor UI; closest alternative: show a Label node bound to this variable
+blocks:
+  make a variable (variable) = (value):
+    inputs: {variable: my_variable, value: 0}
+    code: var {variable} = {value}
+    note: "declares the variable (Scratch's Make a Variable); place it at the top level, outside any func, to share it between functions"
+  (variable) (Variables):
+    inputs: {variable: my_variable}
+    shape: value
+    code: |
+      {variable}
+    note: "reporter (value block); substitutes to the variable identifier"
+  change (variable) by (value):
+    inputs: {variable: my_variable, value: 1}
+    code: |
+      {variable} += {value}
+    note: "identifier assignment (see header)"
+  hide variable ():
+    code: ~
+    note: "stage monitor UI; closest alternative: hide a Label node bound to this variable"
+  set (variable) to (value):
+    inputs: {variable: my_variable, value: 0}
+    code: |
+      {variable} = {value}
+    note: "identifier assignment (see header)"
+  show variable ():
+    code: ~
+    note: "stage monitor UI; closest alternative: show a Label node bound to this variable"

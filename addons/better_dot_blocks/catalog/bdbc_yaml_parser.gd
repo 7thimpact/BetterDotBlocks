@@ -62,6 +62,8 @@ class ParsedSnippetTokens extends RefCounted:
 	var default_socket_values: Array[String] = []
 	var code_pattern: String = ""
 	var expanded_preview_code: String = ""
+	## v2 only: the input name behind each socket, so palette slots can be matched by name.
+	var input_names: Array[String] = []
 
 
 func parse_yaml_file(file_path: String) -> ParsedPresetResult:
@@ -83,6 +85,8 @@ func parse_yaml_text(
 	result.source_preset_name = (
 		DEFAULT_PRESET_NAME if source_preset_name.is_empty() else source_preset_name
 	)
+	if is_version_two_text(yaml_source_text):
+		return BetterDotBlocksYamlV2Loader.new().load_text(yaml_source_text, result.source_preset_name)
 	var normalized_text: String = yaml_source_text.replace("\r\n", "\n").replace("\r", "\n")
 	var source_lines: PackedStringArray = normalized_text.split("\n")
 	if not _has_enabled_bdbc_flag(source_lines):
@@ -91,6 +95,12 @@ func parse_yaml_text(
 	result.is_bdbc_preset = true
 	_parse_categories_section(source_lines, result)
 	return result
+
+
+## `BDBC: 2` files use the compact format read by BetterDotBlocksYamlV2Loader.
+static func is_version_two_text(yaml_source_text: String) -> bool:
+	var header_pattern: RegEx = RegEx.create_from_string("(?m)^BDBC:\\s*[\"']?2[\"']?\\s*(#.*)?$")
+	return header_pattern.search(yaml_source_text) != null
 
 
 static func convert_category_title_to_id(display_title: String) -> String:
@@ -243,8 +253,18 @@ func _build_template_from_multiline(
 		)
 
 	var cleaned_lines: Array[String] = _strip_comments_from_multiline_lines(code_lines)
-	var joined_snippet: String = "\n".join(cleaned_lines)
-	var snippet_tokens: ParsedSnippetTokens = _parse_snippet_tokens(joined_snippet)
+	var snippet_tokens: ParsedSnippetTokens = _parse_snippet_tokens("\n".join(cleaned_lines))
+	return build_multiline_template_from_tokens(category_group, display_key, cleaned_lines, snippet_tokens, inline_comment)
+
+
+## Shared by v1 and v2 presets once their code is split into sockets.
+func build_multiline_template_from_tokens(
+	category_group: ParsedCategoryGroup,
+	display_key: String,
+	cleaned_lines: Array[String],
+	snippet_tokens: ParsedSnippetTokens,
+	inline_comment: String
+) -> BetterDotBlocksTemplate:
 	var is_single_opener: bool = is_single_compound_opener(cleaned_lines)
 	var template: BetterDotBlocksTemplate = _populate_common_template_fields(
 		category_group,
@@ -324,7 +344,19 @@ func _build_single_line_template(
 		trimmed_snippet,
 		inline_comment
 	)
-	var snippet_tokens: ParsedSnippetTokens = _parse_snippet_tokens(trimmed_snippet)
+	return build_single_line_template_from_tokens(
+		category_group, display_key, _parse_snippet_tokens(trimmed_snippet), shape_kind, inline_comment
+	)
+
+
+## Shared by v1 and v2 presets once their code is split into sockets.
+func build_single_line_template_from_tokens(
+	category_group: ParsedCategoryGroup,
+	display_key: String,
+	snippet_tokens: ParsedSnippetTokens,
+	shape_kind: int,
+	inline_comment: String
+) -> BetterDotBlocksTemplate:
 	var template: BetterDotBlocksTemplate = _populate_common_template_fields(
 		category_group,
 		display_key,

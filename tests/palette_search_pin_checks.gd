@@ -137,7 +137,7 @@ func _verify_search_ranking(catalog: BetterDotBlocksPaletteCatalog) -> void:
 		return
 	var best_label: String = " ".join(key_results[0].resolve_palette_segments())
 	_assert_true.call(
-		best_label.begins_with("CB2D key") and best_label.contains("pressed?"),
+		best_label.begins_with("key") and best_label.contains("pressed?"),
 		"The CharacterBody2D \"key () pressed?\" block ranks first (got \"%s\")" % best_label
 	)
 	_assert_true.call(

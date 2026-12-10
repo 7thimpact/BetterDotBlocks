@@ -798,7 +798,10 @@ func _is_category_visible_for_filter(
 	category: BetterDotBlocksPaletteCategory,
 	filter_tag: String
 ) -> bool:
+	# Custom presets (`node_types: any`, such as the global Events/broadcast blocks) suit every script.
 	if category.node_filter_tag == BetterDotBlocksPaletteCategory.FILTER_TAG_CORE:
+		return true
+	if category.node_filter_tag == BetterDotBlocksPaletteCategory.FILTER_TAG_CUSTOM:
 		return true
 	if filter_tag == BetterDotBlocksWorkspaceState.FILTER_ALL_CATEGORIES:
 		return true

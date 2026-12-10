@@ -1,20 +1,21 @@
-# BetterDotBlocks Default Custom Preset Configuration
-# Place additional .yaml preset files anywhere inside addons/better_dot_blocks/config/
-# with "BDBC: True" at the top so BetterDotBlocks loads and merges them automatically.
-
-BDBC: True
-
-Categories:
-  Motion Node2D:
-    N2D move () steps: position += ([INPUT,10]) * (Vector2.RIGHT.rotated(rotation))
-  Motion CharacterBody2D:
-    CB2D move () steps: |
-      velocity = ([INPUT,10]) * (Vector2.RIGHT.rotated(rotation))
-      move_and_slide()
-  Looks:
-
-# Notes:
-# - Entry keys display compact labels in the palette drawer ("N2D move [10] steps")
-#   and expand into full GDScript code blocks when placed on the workspace canvas.
-# - Use ([INPUT,default_value]) or [INPUT,default_value] to define editable block sockets.
-# - Empty categories (such as "Looks:" above) are ignored until blocks are added under them.
+BDBC: 2
+# BetterDotBlocks custom preset example. Any .yaml file inside addons/better_dot_blocks/config/ that starts
+# with "BDBC: 2" is loaded and merged into the palette (files with the older "BDBC: True" format still load).
+# Uncomment the lines below to add a block; the shipped presets in presets/ are full examples.
+#
+# category: My Blocks
+# # Which scripts show these blocks: `any`, or a list of Node2D, CharacterBody2D, Node3D, CharacterBody3D.
+# node_types: [Node2D, CharacterBody2D]
+#
+# blocks:
+#   # (steps) in the label is a socket, {steps} in the code is where its value goes, inputs gives the default.
+#   dash forward (steps) steps:
+#     inputs: {steps: 50}
+#     code: position += {steps} * Vector2.RIGHT.rotated(rotation)
+#     # Node-type keys replace `code` for that type; CharacterBody2D falls back to Node2D, then to `code`.
+#     CharacterBody2D: |
+#       velocity = {steps} * Vector2.RIGHT.rotated(rotation)
+#       move_and_slide()
+#     note: "moves the node along its facing direction"
+#   # A label with only code is shorthand for {code: ...}; `shape: value` makes a reporter, `~` hides a block.
+#   facing: Vector2.RIGHT.rotated(rotation)

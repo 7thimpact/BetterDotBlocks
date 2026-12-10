@@ -1,76 +1,86 @@
-BDBC: True
-# Lists PenguinMod category (14 blocks, exact Lists.txt order) converted to GDScript 4.x, same format as motion_blocks.yaml.
-# One entry per block per node-type category (4 x 14 = 56); entry keys keep the exact block label; multi-statement snippets use | literals.
-# LISTS: lists compile to GDScript Array identifiers (marker substitutes to the identifier, default my_list); declare each
+BDBC: 2
+# Lists PenguinMod category (14 blocks, exact Lists.txt order) converted to GDScript 4.x.
+# Format: BDBC v2 - one entry per block; `code` applies to every node type, a Node2D/Node3D key overrides it,
+#   CharacterBody2D/3D fall back to Node2D/Node3D, and `~` marks a block as unavailable for that node type.
+# LISTS: lists compile to GDScript Array identifiers (the {list} input substitutes to the identifier, default my_list); declare each
 #   list first with the 'make a list' block (`var my_list: Array = []`). GDScript Arrays are by-reference, so append/clear/insert mutate the declared list.
 # INDEXES: Scratch lists are 1-based, GDScript Arrays 0-based - snippets shift by -1 (delete, item, exists).
-# show/hide list = Scratch's stage monitor UI -> null.
+# show/hide list = Scratch's stage monitor UI -> ~.
 
-Categories:
-  Lists Node2D:
-    N2D make a list (): var ([INPUT,my_list]): Array = []  # declares the list (Scratch's Make a List); place it at the top level, outside any func, to share it between functions
-    N2D (): ([INPUT,my_list])  # reporter (value block); substitutes to the list identifier (an Array)
-    N2D add () to (): ([INPUT,my_list]).append("([INPUT,thing])")  # appends at the end, like Scratch
-    N2D amount of () in (): ([INPUT,my_list]).count("([INPUT,thing])")  # reporter; Array.count() counts equal items
-    N2D delete () of (): ([INPUT,my_list]).remove_at(([INPUT,1]) - 1)  # 1-based Scratch index -> 0-based remove_at
-    N2D delete all of (): ([INPUT,my_list]).clear()  # clears the list
-    N2D for each item () in (): "for ([INPUT,item]) in ([INPUT,my_list]):"  # loop opener: the loader nests the child snippets underneath; runs synchronously - add `await get_tree().process_frame` in the body for Scratch pacing
-    N2D get list () as an array: ([INPUT,my_list])  # reporter; GDScript lists are already Arrays - no conversion needed
-    N2D hide list (): null  # stage monitor UI; closest alternative: hide a Label/ItemList bound to the list
-    N2D item () exists in (): ([INPUT,my_list]).size() >= maxf(([INPUT,1]), 1.0)  # reporter (bool); 1-based: exists = size >= max(index, 1) - GDScript arrays error on bad indexes, so guard
-    "N2D item # of () in ()": ([INPUT,my_list]).find("([INPUT,thing])") + 1  # reporter; 1-based (Array.find is 0-based); Scratch reports empty when missing, snippet reports 0
-    N2D length of (): ([INPUT,my_list]).size()  # reporter; list length (Operators has the string version)
-    N2D reverse (): BetterDotBlocksListLibrary.reversed_copy(([INPUT,my_list]))  # reporter; returns a reversed copy so the original list is not reversed in place
-    N2D shift () by (): null  # rotates list items (PenguinMod); closest alternative: build a new list from slices - needs the list three times, which the one-marker-per-slot rule forbids
-    N2D show list (): null  # stage monitor UI; closest alternative: show a Label/ItemList bound to the list
+category: Lists
+node_types: [Node2D, CharacterBody2D, Node3D, CharacterBody3D]
 
-  Lists CharacterBody2D:
-    CB2D make a list (): var ([INPUT,my_list]): Array = []  # declares the list (Scratch's Make a List); place it at the top level, outside any func, to share it between functions
-    CB2D (): ([INPUT,my_list])  # reporter (value block); substitutes to the list identifier (an Array)
-    CB2D add () to (): ([INPUT,my_list]).append("([INPUT,thing])")  # appends at the end, like Scratch
-    CB2D amount of () in (): ([INPUT,my_list]).count("([INPUT,thing])")  # reporter; Array.count() counts equal items
-    CB2D delete () of (): ([INPUT,my_list]).remove_at(([INPUT,1]) - 1)  # 1-based Scratch index -> 0-based remove_at
-    CB2D delete all of (): ([INPUT,my_list]).clear()  # clears the list
-    CB2D for each item () in (): "for ([INPUT,item]) in ([INPUT,my_list]):"  # loop opener: the loader nests the child snippets underneath; runs synchronously - add `await get_tree().process_frame` in the body for Scratch pacing
-    CB2D get list () as an array: ([INPUT,my_list])  # reporter; GDScript lists are already Arrays - no conversion needed
-    CB2D hide list (): null  # stage monitor UI; closest alternative: hide a Label/ItemList bound to the list
-    CB2D item () exists in (): ([INPUT,my_list]).size() >= maxf(([INPUT,1]), 1.0)  # reporter (bool); 1-based: exists = size >= max(index, 1) - GDScript arrays error on bad indexes, so guard
-    "CB2D item # of () in ()": ([INPUT,my_list]).find("([INPUT,thing])") + 1  # reporter; 1-based (Array.find is 0-based); Scratch reports empty when missing, snippet reports 0
-    CB2D length of (): ([INPUT,my_list]).size()  # reporter; list length (Operators has the string version)
-    CB2D reverse (): BetterDotBlocksListLibrary.reversed_copy(([INPUT,my_list]))  # reporter; returns a reversed copy so the original list is not reversed in place
-    CB2D shift () by (): null  # rotates list items (PenguinMod); closest alternative: build a new list from slices - needs the list three times, which the one-marker-per-slot rule forbids
-    CB2D show list (): null  # stage monitor UI; closest alternative: show a Label/ItemList bound to the list
-
-  Lists Node3D:
-    N3D make a list (): var ([INPUT,my_list]): Array = []  # declares the list (Scratch's Make a List); place it at the top level, outside any func, to share it between functions
-    N3D (): ([INPUT,my_list])  # reporter (value block); substitutes to the list identifier (an Array)
-    N3D add () to (): ([INPUT,my_list]).append("([INPUT,thing])")  # appends at the end, like Scratch
-    N3D amount of () in (): ([INPUT,my_list]).count("([INPUT,thing])")  # reporter; Array.count() counts equal items
-    N3D delete () of (): ([INPUT,my_list]).remove_at(([INPUT,1]) - 1)  # 1-based Scratch index -> 0-based remove_at
-    N3D delete all of (): ([INPUT,my_list]).clear()  # clears the list
-    N3D for each item () in (): "for ([INPUT,item]) in ([INPUT,my_list]):"  # loop opener: the loader nests the child snippets underneath; runs synchronously - add `await get_tree().process_frame` in the body for Scratch pacing
-    N3D get list () as an array: ([INPUT,my_list])  # reporter; GDScript lists are already Arrays - no conversion needed
-    N3D hide list (): null  # stage monitor UI; closest alternative: hide a Label/ItemList bound to the list
-    N3D item () exists in (): ([INPUT,my_list]).size() >= maxf(([INPUT,1]), 1.0)  # reporter (bool); 1-based: exists = size >= max(index, 1) - GDScript arrays error on bad indexes, so guard
-    "N3D item # of () in ()": ([INPUT,my_list]).find("([INPUT,thing])") + 1  # reporter; 1-based (Array.find is 0-based); Scratch reports empty when missing, snippet reports 0
-    N3D length of (): ([INPUT,my_list]).size()  # reporter; list length (Operators has the string version)
-    N3D reverse (): BetterDotBlocksListLibrary.reversed_copy(([INPUT,my_list]))  # reporter; returns a reversed copy so the original list is not reversed in place
-    N3D shift () by (): null  # rotates list items (PenguinMod); closest alternative: build a new list from slices - needs the list three times, which the one-marker-per-slot rule forbids
-    N3D show list (): null  # stage monitor UI; closest alternative: show a Label/ItemList bound to the list
-
-  Lists CharacterBody3D:
-    CB3D make a list (): var ([INPUT,my_list]): Array = []  # declares the list (Scratch's Make a List); place it at the top level, outside any func, to share it between functions
-    CB3D (): ([INPUT,my_list])  # reporter (value block); substitutes to the list identifier (an Array)
-    CB3D add () to (): ([INPUT,my_list]).append("([INPUT,thing])")  # appends at the end, like Scratch
-    CB3D amount of () in (): ([INPUT,my_list]).count("([INPUT,thing])")  # reporter; Array.count() counts equal items
-    CB3D delete () of (): ([INPUT,my_list]).remove_at(([INPUT,1]) - 1)  # 1-based Scratch index -> 0-based remove_at
-    CB3D delete all of (): ([INPUT,my_list]).clear()  # clears the list
-    CB3D for each item () in (): "for ([INPUT,item]) in ([INPUT,my_list]):"  # loop opener: the loader nests the child snippets underneath; runs synchronously - add `await get_tree().process_frame` in the body for Scratch pacing
-    CB3D get list () as an array: ([INPUT,my_list])  # reporter; GDScript lists are already Arrays - no conversion needed
-    CB3D hide list (): null  # stage monitor UI; closest alternative: hide a Label/ItemList bound to the list
-    CB3D item () exists in (): ([INPUT,my_list]).size() >= maxf(([INPUT,1]), 1.0)  # reporter (bool); 1-based: exists = size >= max(index, 1) - GDScript arrays error on bad indexes, so guard
-    "CB3D item # of () in ()": ([INPUT,my_list]).find("([INPUT,thing])") + 1  # reporter; 1-based (Array.find is 0-based); Scratch reports empty when missing, snippet reports 0
-    CB3D length of (): ([INPUT,my_list]).size()  # reporter; list length (Operators has the string version)
-    CB3D reverse (): BetterDotBlocksListLibrary.reversed_copy(([INPUT,my_list]))  # reporter; returns a reversed copy so the original list is not reversed in place
-    CB3D shift () by (): null  # rotates list items (PenguinMod); closest alternative: build a new list from slices - needs the list three times, which the one-marker-per-slot rule forbids
-    CB3D show list (): null  # stage monitor UI; closest alternative: show a Label/ItemList bound to the list
+blocks:
+  make a list (list):
+    inputs: {list: my_list}
+    code: var {list}: Array = []
+    note: "declares the list (Scratch's Make a List); place it at the top level, outside any func, to share it between functions"
+  (list):
+    inputs: {list: my_list}
+    shape: value
+    code: |
+      {list}
+    note: "reporter (value block); substitutes to the list identifier (an Array)"
+  add (item) to (list):
+    inputs: {list: my_list, item: thing}
+    code: |
+      {list}.append("{item}")
+    note: "appends at the end, like Scratch"
+  amount of (item) in (list):
+    inputs: {list: my_list, item: thing}
+    shape: value
+    code: |
+      {list}.count("{item}")
+    note: "reporter; Array.count() counts equal items"
+  delete (index) of (list):
+    inputs: {list: my_list, index: 1}
+    code: |
+      {list}.remove_at({index} - 1)
+    note: "1-based Scratch index -> 0-based remove_at"
+  delete all of (list):
+    inputs: {list: my_list}
+    code: |
+      {list}.clear()
+    note: "clears the list"
+  for each item (item) in (list):
+    inputs: {item: item, list: my_list}
+    code: for {item} in {list}:
+    note: "loop opener: the loader nests the child snippets underneath; runs synchronously - add `await get_tree().process_frame` in the body for Scratch pacing"
+  get list (list) as an array:
+    inputs: {list: my_list}
+    shape: value
+    code: |
+      {list}
+    note: "reporter; GDScript lists are already Arrays - no conversion needed"
+  hide list ():
+    code: ~
+    note: "stage monitor UI; closest alternative: hide a Label/ItemList bound to the list"
+  item (index) exists in (list):
+    inputs: {list: my_list, index: 1}
+    shape: value
+    code: |
+      {list}.size() >= maxf({index}, 1.0)
+    note: "reporter (bool); 1-based: exists = size >= max(index, 1) - GDScript arrays error on bad indexes, so guard"
+  "item # of (item) in (list)":
+    inputs: {list: my_list, item: thing}
+    shape: value
+    code: |
+      {list}.find("{item}") + 1
+    note: "reporter; 1-based (Array.find is 0-based); Scratch reports empty when missing, snippet reports 0"
+  length of (sound):
+    inputs: {sound: my_list}
+    shape: value
+    code: |
+      {sound}.size()
+    note: "reporter; list length (Operators has the string version)"
+  reverse (list):
+    inputs: {list: my_list}
+    shape: value
+    code: BetterDotBlocksListLibrary.reversed_copy({list})
+    note: "reporter; returns a reversed copy so the original list is not reversed in place"
+  shift () by ():
+    code: ~
+    note: "rotates list items (PenguinMod); closest alternative: build a new list from slices - needs the list three times, which the one-marker-per-slot rule forbids"
+  show list ():
+    code: ~
+    note: "stage monitor UI; closest alternative: show a Label/ItemList bound to the list"

@@ -56,7 +56,7 @@ func _verify_endless_loops_yield_every_frame(catalog: BetterDotBlocksPaletteCata
 		var forever_template: BetterDotBlocksTemplate = catalog.find_template_by_id(
 			BetterDotBlocksYamlParser.build_template_id(
 				"control_" + _resolve_category_suffix(node_type_prefix),
-				node_type_prefix + " forever"
+				"forever"
 			)
 		)
 		if forever_template != null and forever_template.structure.has_indent_body:

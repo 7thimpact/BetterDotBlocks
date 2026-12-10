@@ -1,7 +1,8 @@
-BDBC: True
-# Operators PenguinMod category (39 blocks, exact Operators.txt order) converted to GDScript 4.x, same format as motion_blocks.yaml.
-# One entry per block per node-type category (4 x 39 = 156); every Operators block is a reporter (value block).
-# TEXT SLOTS: text inputs are quoted markers ("([INPUT,word])") - substituting the autofill yields a valid GDScript string literal.
+BDBC: 2
+# Operators PenguinMod category (39 blocks, exact Operators.txt order) converted to GDScript 4.x.
+# Format: BDBC v2 - one entry per block; `code` applies to every node type, a Node2D/Node3D key overrides it,
+#   CharacterBody2D/3D fall back to Node2D/Node3D, and `~` marks a block as unavailable for that node type.
+# TEXT SLOTS: text inputs sit inside quotes in the code ("{text}") - substituting the autofill yields a valid GDScript string literal.
 # NUMERIC/BOOL SLOTS: numbers and true/false substitute literally (always valid GDScript).
 # FUNCTION DROPDOWNS ('() of ()', '() (v) with ()'): the dropdown substitutes to a method NAME. Builtins (abs, floor, ceil, sqrt, exp,
 #   pow, log, atan2...) are global GDScript; degree-based trig, log10/log2 and gcd/lcm have no builtins - the extension ships them
@@ -11,167 +12,200 @@ BDBC: True
 # REGEX: 'match () with regex () ()' concatenates pattern + flags (Godot RegEx has no JS-style flags; i/g are ignored).
 # STRINGS: String.replace = replace all, String.replacen = replace first; find/rfind are 0-based (snippets report 1-based, 0 = missing).
 
-Categories:
-  Operators Node2D:
-    N2D (): ([INPUT,0])  # reporter (value block); PenguinMod's bare input - substitutes to whatever the user plugs in
-    N2D () (v) (): (([INPUT,1]) ([INPUT,+]) ([INPUT,1]))  # generic operator: the (v) dropdown substitutes to a raw GDScript operator symbol (see header)
-    N2D () (v) with (): ([INPUT,atan2])((([INPUT,1])), (([INPUT,1])))  # dropdown substitutes to a method name: builtin GDScript (atan2, pow, fmod, fposmod...) works directly; extra options (gcd, lcm...) must ship as extension helpers
-    N2D () * (): (([INPUT,1]) * ([INPUT,1]))  # reporter
-    N2D () * () () (): (([INPUT,1]) * ([INPUT,1]) * ([INPUT,1]) * ([INPUT,1]))  # expandable: chain any number of inputs with *
-    N2D () + (): (([INPUT,1]) + ([INPUT,1]))  # reporter
-    N2D () - (): (([INPUT,1]) - ([INPUT,1]))  # reporter
-    N2D () / (): (([INPUT,1]) / ([INPUT,1]))  # reporter; int / int 0 raises in GDScript - guard the divisor
-    N2D () = (): (([INPUT,50]) == ([INPUT,50]))  # reporter; == also compares strings
-    N2D () and (): ((([INPUT,true])) and (([INPUT,true])))  # reporter (bool); the bool slots substitute to true/false literals
-    N2D () > (): (([INPUT,50]) > ([INPUT,50]))  # reporter (bool)
-    N2D () < (): (([INPUT,50]) < ([INPUT,50]))  # reporter (bool)
-    N2D () mod (): fposmod(([INPUT,1]), ([INPUT,1]))  # fposmod matches Scratch's sign-follows-divisor modulo (plain % is int-only)
-    N2D () of (): ([INPUT,abs])((([INPUT,1])))  # VM mathop options: abs floor ceiling sqrt sin cos tan asin acos atan ln log log2 e^ 10^; GDScript map: abs floor ceil sqrt, ln->log, log->log10 helper, log2->log2 helper, e^->exp, 10^->pow(10.0, x); trig helpers wrap deg_to_rad/rad_to_deg
-    N2D () or (): ((([INPUT,true])) or (([INPUT,true])))  # reporter (bool); the bool slots substitute to true/false literals
-    N2D () to (v): ("([INPUT,apple])").([INPUT,to_upper])()  # assumption: the case block (VM operator_toUpperLowerCase: upper/lower) - upper -> to_upper, lower -> to_lower; if it is the cast block instead, use str()/float()/bool() the same way
-    N2D () ^ (): pow(([INPUT,2]), ([INPUT,3]))  # reporter
-    N2D () ≠ (): (([INPUT,50]) != ([INPUT,50]))  # Unicode != maps to GDScript !=
-    N2D () ≤ (): (([INPUT,50]) <= ([INPUT,50]))  # Unicode <= maps to GDScript <=
-    N2D () ≥ (): (([INPUT,50]) >= ([INPUT,50]))  # Unicode >= maps to GDScript >=
-    N2D constrain () min () max (): clampf(([INPUT,50]), ([INPUT,0]), ([INPUT,100]))  # reporter; clampf clamps floats (clampi for ints)
-    N2D false: "false"  # reporter (constant)
-    N2D In () replace all () with (): ("([INPUT,hello world])").replace("([INPUT,o])", "([INPUT,0])")  # reporter; String.replace replaces every occurrence
-    N2D in () replace first () with (): ("([INPUT,hello world])").replacen("([INPUT,o])", "([INPUT,0])")  # reporter; String.replacen replaces only the first occurrence
-    N2D index of () in (): (("([INPUT,hello world])").find("([INPUT,o])") + 1)  # reporter; assumed 1-based like Scratch lists (String.find is 0-based); 0 = not found
-    N2D interpolate () to () by (): lerpf(([INPUT,0]), ([INPUT,100]), ([INPUT,0.5]))  # reporter; VM formula ((to - from) * amount) + from == lerp; amount multiplies the span (0.5 = midpoint)
-    N2D javascript (): BetterDotBlocksOperatorLibrary.evaluate_expression("([INPUT,1 + 1])", self)  # JS is not available; closest: evaluate GDScript source with Expression (sandboxed; can call methods on self)
-    N2D join () (): ("([INPUT,apple])" + "([INPUT,banana])")  # reporter; text slots are quoted markers (numbers stringify the same way)
-    N2D join () () (): ("([INPUT,apple])" + "([INPUT,banana])" + "([INPUT,cat])")  # reporter
-    N2D Join (expandable): ""  # the label shows no slots; expandable join: the loader chains the block's text inputs with + (each input becomes a quoted literal) - empty result shown
-    N2D last index of () in (): (("([INPUT,hello world])").rfind("([INPUT,o])") + 1)  # reporter; assumed 1-based (String.rfind is 0-based); rfind returns -1 when missing -> 0
-    N2D length of () (Operators): ("([INPUT,apple])").length()  # reporter; string length (Lists has the list version)
-    N2D letters from () to () in (): BetterDotBlocksOperatorLibrary.letters_from_to("([INPUT,hello])", ([INPUT,1]), ([INPUT,3]))  # reporter; 1-based inclusive (Scratch semantics) via a helper that ships with the extension: return text.substr(from - 1, to - from + 1) - the from slot would be needed twice, which the one-marker rule forbids
-    N2D match () with regex () (): (RegEx.create_from_string("([INPUT,\\d+])" + "([INPUT,])").search("([INPUT,123])") != null)  # reporter (bool); pattern + flags concatenated (VM uses new RegExp(reg, rule)); Godot RegEx ignores JS flags (i/g); PenguinMod reports the matches list - closest alternative is this boolean
-    N2D new line: '"\n"'  # reporter (constant); the GDScript newline literal
-    N2D pick random () to (): randi_range(([INPUT,1]), ([INPUT,10]))  # reporter; integer pick like Scratch with integer bounds - use randf_range for decimal bounds
-    N2D round (): round(([INPUT,1]))  # reporter; round() returns a float - wrap in int() for an integer
-    N2D tab character: '"\t"'  # reporter (constant); the GDScript tab literal
-    N2D true: "true"  # reporter (constant)
+category: Operators
+node_types: [Node2D, CharacterBody2D, Node3D, CharacterBody3D]
 
-  Operators CharacterBody2D:
-    CB2D (): ([INPUT,0])  # reporter (value block); PenguinMod's bare input - substitutes to whatever the user plugs in
-    CB2D () (v) (): (([INPUT,1]) ([INPUT,+]) ([INPUT,1]))  # generic operator: the (v) dropdown substitutes to a raw GDScript operator symbol (see header)
-    CB2D () (v) with (): ([INPUT,atan2])((([INPUT,1])), (([INPUT,1])))  # dropdown substitutes to a method name: builtin GDScript (atan2, pow, fmod, fposmod...) works directly; extra options (gcd, lcm...) must ship as extension helpers
-    CB2D () * (): (([INPUT,1]) * ([INPUT,1]))  # reporter
-    CB2D () * () () (): (([INPUT,1]) * ([INPUT,1]) * ([INPUT,1]) * ([INPUT,1]))  # expandable: chain any number of inputs with *
-    CB2D () + (): (([INPUT,1]) + ([INPUT,1]))  # reporter
-    CB2D () - (): (([INPUT,1]) - ([INPUT,1]))  # reporter
-    CB2D () / (): (([INPUT,1]) / ([INPUT,1]))  # reporter; int / int 0 raises in GDScript - guard the divisor
-    CB2D () = (): (([INPUT,50]) == ([INPUT,50]))  # reporter; == also compares strings
-    CB2D () and (): ((([INPUT,true])) and (([INPUT,true])))  # reporter (bool); the bool slots substitute to true/false literals
-    CB2D () > (): (([INPUT,50]) > ([INPUT,50]))  # reporter (bool)
-    CB2D () < (): (([INPUT,50]) < ([INPUT,50]))  # reporter (bool)
-    CB2D () mod (): fposmod(([INPUT,1]), ([INPUT,1]))  # fposmod matches Scratch's sign-follows-divisor modulo (plain % is int-only)
-    CB2D () of (): ([INPUT,abs])((([INPUT,1])))  # VM mathop options: abs floor ceiling sqrt sin cos tan asin acos atan ln log log2 e^ 10^; GDScript map: abs floor ceil sqrt, ln->log, log->log10 helper, log2->log2 helper, e^->exp, 10^->pow(10.0, x); trig helpers wrap deg_to_rad/rad_to_deg
-    CB2D () or (): ((([INPUT,true])) or (([INPUT,true])))  # reporter (bool); the bool slots substitute to true/false literals
-    CB2D () to (v): ("([INPUT,apple])").([INPUT,to_upper])()  # assumption: the case block (VM operator_toUpperLowerCase: upper/lower) - upper -> to_upper, lower -> to_lower; if it is the cast block instead, use str()/float()/bool() the same way
-    CB2D () ^ (): pow(([INPUT,2]), ([INPUT,3]))  # reporter
-    CB2D () ≠ (): (([INPUT,50]) != ([INPUT,50]))  # Unicode != maps to GDScript !=
-    CB2D () ≤ (): (([INPUT,50]) <= ([INPUT,50]))  # Unicode <= maps to GDScript <=
-    CB2D () ≥ (): (([INPUT,50]) >= ([INPUT,50]))  # Unicode >= maps to GDScript >=
-    CB2D constrain () min () max (): clampf(([INPUT,50]), ([INPUT,0]), ([INPUT,100]))  # reporter; clampf clamps floats (clampi for ints)
-    CB2D false: "false"  # reporter (constant)
-    CB2D In () replace all () with (): ("([INPUT,hello world])").replace("([INPUT,o])", "([INPUT,0])")  # reporter; String.replace replaces every occurrence
-    CB2D in () replace first () with (): ("([INPUT,hello world])").replacen("([INPUT,o])", "([INPUT,0])")  # reporter; String.replacen replaces only the first occurrence
-    CB2D index of () in (): (("([INPUT,hello world])").find("([INPUT,o])") + 1)  # reporter; assumed 1-based like Scratch lists (String.find is 0-based); 0 = not found
-    CB2D interpolate () to () by (): lerpf(([INPUT,0]), ([INPUT,100]), ([INPUT,0.5]))  # reporter; VM formula ((to - from) * amount) + from == lerp; amount multiplies the span (0.5 = midpoint)
-    CB2D javascript (): BetterDotBlocksOperatorLibrary.evaluate_expression("([INPUT,1 + 1])", self)  # JS is not available; closest: evaluate GDScript source with Expression (sandboxed; can call methods on self)
-    CB2D join () (): ("([INPUT,apple])" + "([INPUT,banana])")  # reporter; text slots are quoted markers (numbers stringify the same way)
-    CB2D join () () (): ("([INPUT,apple])" + "([INPUT,banana])" + "([INPUT,cat])")  # reporter
-    CB2D Join (expandable): ""  # the label shows no slots; expandable join: the loader chains the block's text inputs with + (each input becomes a quoted literal) - empty result shown
-    CB2D last index of () in (): (("([INPUT,hello world])").rfind("([INPUT,o])") + 1)  # reporter; assumed 1-based (String.rfind is 0-based); rfind returns -1 when missing -> 0
-    CB2D length of () (Operators): ("([INPUT,apple])").length()  # reporter; string length (Lists has the list version)
-    CB2D letters from () to () in (): BetterDotBlocksOperatorLibrary.letters_from_to("([INPUT,hello])", ([INPUT,1]), ([INPUT,3]))  # reporter; 1-based inclusive (Scratch semantics) via a helper that ships with the extension: return text.substr(from - 1, to - from + 1) - the from slot would be needed twice, which the one-marker rule forbids
-    CB2D match () with regex () (): (RegEx.create_from_string("([INPUT,\\d+])" + "([INPUT,])").search("([INPUT,123])") != null)  # reporter (bool); pattern + flags concatenated (VM uses new RegExp(reg, rule)); Godot RegEx ignores JS flags (i/g); PenguinMod reports the matches list - closest alternative is this boolean
-    CB2D new line: '"\n"'  # reporter (constant); the GDScript newline literal
-    CB2D pick random () to (): randi_range(([INPUT,1]), ([INPUT,10]))  # reporter; integer pick like Scratch with integer bounds - use randf_range for decimal bounds
-    CB2D round (): round(([INPUT,1]))  # reporter; round() returns a float - wrap in int() for an integer
-    CB2D tab character: '"\t"'  # reporter (constant); the GDScript tab literal
-    CB2D true: "true"  # reporter (constant)
-
-  Operators Node3D:
-    N3D (): ([INPUT,0])  # reporter (value block); PenguinMod's bare input - substitutes to whatever the user plugs in
-    N3D () (v) (): (([INPUT,1]) ([INPUT,+]) ([INPUT,1]))  # generic operator: the (v) dropdown substitutes to a raw GDScript operator symbol (see header)
-    N3D () (v) with (): ([INPUT,atan2])((([INPUT,1])), (([INPUT,1])))  # dropdown substitutes to a method name: builtin GDScript (atan2, pow, fmod, fposmod...) works directly; extra options (gcd, lcm...) must ship as extension helpers
-    N3D () * (): (([INPUT,1]) * ([INPUT,1]))  # reporter
-    N3D () * () () (): (([INPUT,1]) * ([INPUT,1]) * ([INPUT,1]) * ([INPUT,1]))  # expandable: chain any number of inputs with *
-    N3D () + (): (([INPUT,1]) + ([INPUT,1]))  # reporter
-    N3D () - (): (([INPUT,1]) - ([INPUT,1]))  # reporter
-    N3D () / (): (([INPUT,1]) / ([INPUT,1]))  # reporter; int / int 0 raises in GDScript - guard the divisor
-    N3D () = (): (([INPUT,50]) == ([INPUT,50]))  # reporter; == also compares strings
-    N3D () and (): ((([INPUT,true])) and (([INPUT,true])))  # reporter (bool); the bool slots substitute to true/false literals
-    N3D () > (): (([INPUT,50]) > ([INPUT,50]))  # reporter (bool)
-    N3D () < (): (([INPUT,50]) < ([INPUT,50]))  # reporter (bool)
-    N3D () mod (): fposmod(([INPUT,1]), ([INPUT,1]))  # fposmod matches Scratch's sign-follows-divisor modulo (plain % is int-only)
-    N3D () of (): ([INPUT,abs])((([INPUT,1])))  # VM mathop options: abs floor ceiling sqrt sin cos tan asin acos atan ln log log2 e^ 10^; GDScript map: abs floor ceil sqrt, ln->log, log->log10 helper, log2->log2 helper, e^->exp, 10^->pow(10.0, x); trig helpers wrap deg_to_rad/rad_to_deg
-    N3D () or (): ((([INPUT,true])) or (([INPUT,true])))  # reporter (bool); the bool slots substitute to true/false literals
-    N3D () to (v): ("([INPUT,apple])").([INPUT,to_upper])()  # assumption: the case block (VM operator_toUpperLowerCase: upper/lower) - upper -> to_upper, lower -> to_lower; if it is the cast block instead, use str()/float()/bool() the same way
-    N3D () ^ (): pow(([INPUT,2]), ([INPUT,3]))  # reporter
-    N3D () ≠ (): (([INPUT,50]) != ([INPUT,50]))  # Unicode != maps to GDScript !=
-    N3D () ≤ (): (([INPUT,50]) <= ([INPUT,50]))  # Unicode <= maps to GDScript <=
-    N3D () ≥ (): (([INPUT,50]) >= ([INPUT,50]))  # Unicode >= maps to GDScript >=
-    N3D constrain () min () max (): clampf(([INPUT,50]), ([INPUT,0]), ([INPUT,100]))  # reporter; clampf clamps floats (clampi for ints)
-    N3D false: "false"  # reporter (constant)
-    N3D In () replace all () with (): ("([INPUT,hello world])").replace("([INPUT,o])", "([INPUT,0])")  # reporter; String.replace replaces every occurrence
-    N3D in () replace first () with (): ("([INPUT,hello world])").replacen("([INPUT,o])", "([INPUT,0])")  # reporter; String.replacen replaces only the first occurrence
-    N3D index of () in (): (("([INPUT,hello world])").find("([INPUT,o])") + 1)  # reporter; assumed 1-based like Scratch lists (String.find is 0-based); 0 = not found
-    N3D interpolate () to () by (): lerpf(([INPUT,0]), ([INPUT,100]), ([INPUT,0.5]))  # reporter; VM formula ((to - from) * amount) + from == lerp; amount multiplies the span (0.5 = midpoint)
-    N3D javascript (): BetterDotBlocksOperatorLibrary.evaluate_expression("([INPUT,1 + 1])", self)  # JS is not available; closest: evaluate GDScript source with Expression (sandboxed; can call methods on self)
-    N3D join () (): ("([INPUT,apple])" + "([INPUT,banana])")  # reporter; text slots are quoted markers (numbers stringify the same way)
-    N3D join () () (): ("([INPUT,apple])" + "([INPUT,banana])" + "([INPUT,cat])")  # reporter
-    N3D Join (expandable): ""  # the label shows no slots; expandable join: the loader chains the block's text inputs with + (each input becomes a quoted literal) - empty result shown
-    N3D last index of () in (): (("([INPUT,hello world])").rfind("([INPUT,o])") + 1)  # reporter; assumed 1-based (String.rfind is 0-based); rfind returns -1 when missing -> 0
-    N3D length of () (Operators): ("([INPUT,apple])").length()  # reporter; string length (Lists has the list version)
-    N3D letters from () to () in (): BetterDotBlocksOperatorLibrary.letters_from_to("([INPUT,hello])", ([INPUT,1]), ([INPUT,3]))  # reporter; 1-based inclusive (Scratch semantics) via a helper that ships with the extension: return text.substr(from - 1, to - from + 1) - the from slot would be needed twice, which the one-marker rule forbids
-    N3D match () with regex () (): (RegEx.create_from_string("([INPUT,\\d+])" + "([INPUT,])").search("([INPUT,123])") != null)  # reporter (bool); pattern + flags concatenated (VM uses new RegExp(reg, rule)); Godot RegEx ignores JS flags (i/g); PenguinMod reports the matches list - closest alternative is this boolean
-    N3D new line: '"\n"'  # reporter (constant); the GDScript newline literal
-    N3D pick random () to (): randi_range(([INPUT,1]), ([INPUT,10]))  # reporter; integer pick like Scratch with integer bounds - use randf_range for decimal bounds
-    N3D round (): round(([INPUT,1]))  # reporter; round() returns a float - wrap in int() for an integer
-    N3D tab character: '"\t"'  # reporter (constant); the GDScript tab literal
-    N3D true: "true"  # reporter (constant)
-
-  Operators CharacterBody3D:
-    CB3D (): ([INPUT,0])  # reporter (value block); PenguinMod's bare input - substitutes to whatever the user plugs in
-    CB3D () (v) (): (([INPUT,1]) ([INPUT,+]) ([INPUT,1]))  # generic operator: the (v) dropdown substitutes to a raw GDScript operator symbol (see header)
-    CB3D () (v) with (): ([INPUT,atan2])((([INPUT,1])), (([INPUT,1])))  # dropdown substitutes to a method name: builtin GDScript (atan2, pow, fmod, fposmod...) works directly; extra options (gcd, lcm...) must ship as extension helpers
-    CB3D () * (): (([INPUT,1]) * ([INPUT,1]))  # reporter
-    CB3D () * () () (): (([INPUT,1]) * ([INPUT,1]) * ([INPUT,1]) * ([INPUT,1]))  # expandable: chain any number of inputs with *
-    CB3D () + (): (([INPUT,1]) + ([INPUT,1]))  # reporter
-    CB3D () - (): (([INPUT,1]) - ([INPUT,1]))  # reporter
-    CB3D () / (): (([INPUT,1]) / ([INPUT,1]))  # reporter; int / int 0 raises in GDScript - guard the divisor
-    CB3D () = (): (([INPUT,50]) == ([INPUT,50]))  # reporter; == also compares strings
-    CB3D () and (): ((([INPUT,true])) and (([INPUT,true])))  # reporter (bool); the bool slots substitute to true/false literals
-    CB3D () > (): (([INPUT,50]) > ([INPUT,50]))  # reporter (bool)
-    CB3D () < (): (([INPUT,50]) < ([INPUT,50]))  # reporter (bool)
-    CB3D () mod (): fposmod(([INPUT,1]), ([INPUT,1]))  # fposmod matches Scratch's sign-follows-divisor modulo (plain % is int-only)
-    CB3D () of (): ([INPUT,abs])((([INPUT,1])))  # VM mathop options: abs floor ceiling sqrt sin cos tan asin acos atan ln log log2 e^ 10^; GDScript map: abs floor ceil sqrt, ln->log, log->log10 helper, log2->log2 helper, e^->exp, 10^->pow(10.0, x); trig helpers wrap deg_to_rad/rad_to_deg
-    CB3D () or (): ((([INPUT,true])) or (([INPUT,true])))  # reporter (bool); the bool slots substitute to true/false literals
-    CB3D () to (v): ("([INPUT,apple])").([INPUT,to_upper])()  # assumption: the case block (VM operator_toUpperLowerCase: upper/lower) - upper -> to_upper, lower -> to_lower; if it is the cast block instead, use str()/float()/bool() the same way
-    CB3D () ^ (): pow(([INPUT,2]), ([INPUT,3]))  # reporter
-    CB3D () ≠ (): (([INPUT,50]) != ([INPUT,50]))  # Unicode != maps to GDScript !=
-    CB3D () ≤ (): (([INPUT,50]) <= ([INPUT,50]))  # Unicode <= maps to GDScript <=
-    CB3D () ≥ (): (([INPUT,50]) >= ([INPUT,50]))  # Unicode >= maps to GDScript >=
-    CB3D constrain () min () max (): clampf(([INPUT,50]), ([INPUT,0]), ([INPUT,100]))  # reporter; clampf clamps floats (clampi for ints)
-    CB3D false: "false"  # reporter (constant)
-    CB3D In () replace all () with (): ("([INPUT,hello world])").replace("([INPUT,o])", "([INPUT,0])")  # reporter; String.replace replaces every occurrence
-    CB3D in () replace first () with (): ("([INPUT,hello world])").replacen("([INPUT,o])", "([INPUT,0])")  # reporter; String.replacen replaces only the first occurrence
-    CB3D index of () in (): (("([INPUT,hello world])").find("([INPUT,o])") + 1)  # reporter; assumed 1-based like Scratch lists (String.find is 0-based); 0 = not found
-    CB3D interpolate () to () by (): lerpf(([INPUT,0]), ([INPUT,100]), ([INPUT,0.5]))  # reporter; VM formula ((to - from) * amount) + from == lerp; amount multiplies the span (0.5 = midpoint)
-    CB3D javascript (): BetterDotBlocksOperatorLibrary.evaluate_expression("([INPUT,1 + 1])", self)  # JS is not available; closest: evaluate GDScript source with Expression (sandboxed; can call methods on self)
-    CB3D join () (): ("([INPUT,apple])" + "([INPUT,banana])")  # reporter; text slots are quoted markers (numbers stringify the same way)
-    CB3D join () () (): ("([INPUT,apple])" + "([INPUT,banana])" + "([INPUT,cat])")  # reporter
-    CB3D Join (expandable): ""  # the label shows no slots; expandable join: the loader chains the block's text inputs with + (each input becomes a quoted literal) - empty result shown
-    CB3D last index of () in (): (("([INPUT,hello world])").rfind("([INPUT,o])") + 1)  # reporter; assumed 1-based (String.rfind is 0-based); rfind returns -1 when missing -> 0
-    CB3D length of () (Operators): ("([INPUT,apple])").length()  # reporter; string length (Lists has the list version)
-    CB3D letters from () to () in (): BetterDotBlocksOperatorLibrary.letters_from_to("([INPUT,hello])", ([INPUT,1]), ([INPUT,3]))  # reporter; 1-based inclusive (Scratch semantics) via a helper that ships with the extension: return text.substr(from - 1, to - from + 1) - the from slot would be needed twice, which the one-marker rule forbids
-    CB3D match () with regex () (): (RegEx.create_from_string("([INPUT,\\d+])" + "([INPUT,])").search("([INPUT,123])") != null)  # reporter (bool); pattern + flags concatenated (VM uses new RegExp(reg, rule)); Godot RegEx ignores JS flags (i/g); PenguinMod reports the matches list - closest alternative is this boolean
-    CB3D new line: '"\n"'  # reporter (constant); the GDScript newline literal
-    CB3D pick random () to (): randi_range(([INPUT,1]), ([INPUT,10]))  # reporter; integer pick like Scratch with integer bounds - use randf_range for decimal bounds
-    CB3D round (): round(([INPUT,1]))  # reporter; round() returns a float - wrap in int() for an integer
-    CB3D tab character: '"\t"'  # reporter (constant); the GDScript tab literal
-    CB3D true: "true"  # reporter (constant)
+blocks:
+  (value):
+    inputs: {value: 0}
+    shape: value
+    code: |
+      {value}
+    note: "reporter (value block); PenguinMod's bare input - substitutes to whatever the user plugs in"
+  (one) (operator v) (two):
+    inputs: {one: 1, operator: +, two: 1}
+    shape: value
+    code: ({one} {operator} {two})
+    note: "generic operator: the (v) dropdown substitutes to a raw GDScript operator symbol (see header)"
+  (one) (operator v) with (two):
+    inputs: {operator: atan2, one: 1, two: 1}
+    shape: value
+    code: |
+      {operator}(({one}), ({two}))
+    note: "dropdown substitutes to a method name: builtin GDScript (atan2, pow, fmod, fposmod...) works directly; extra options (gcd, lcm...) must ship as extension helpers"
+  (one) * (two):
+    inputs: {one: 1, two: 1}
+    shape: value
+    code: ({one} * {two})
+    note: "reporter"
+  (a) * (b) (c) (d):
+    inputs: {a: 1, b: 1, c: 1, d: 1}
+    shape: value
+    code: ({a} * {b} * {c} * {d})
+    note: "expandable: chain any number of inputs with *"
+  (one) + (two):
+    inputs: {one: 1, two: 1}
+    shape: value
+    code: ({one} + {two})
+    note: "reporter"
+  (one) - (two):
+    inputs: {one: 1, two: 1}
+    shape: value
+    code: ({one} - {two})
+    note: "reporter"
+  (one) / (two):
+    inputs: {one: 1, two: 1}
+    shape: value
+    code: ({one} / {two})
+    note: "reporter; int / int 0 raises in GDScript - guard the divisor"
+  (one) = (two):
+    inputs: {one: 50, two: 50}
+    shape: value
+    code: ({one} == {two})
+    note: "reporter; == also compares strings"
+  (bool1) and (bool2):
+    inputs: {bool1: true, bool2: true}
+    shape: value
+    code: (({bool1}) and ({bool2}))
+    note: "reporter (bool); the bool slots substitute to true/false literals"
+  (one) > (two):
+    inputs: {one: 50, two: 50}
+    shape: value
+    code: ({one} > {two})
+    note: "reporter (bool)"
+  (one) < (two):
+    inputs: {one: 50, two: 50}
+    shape: value
+    code: ({one} < {two})
+    note: "reporter (bool)"
+  (one) mod (two):
+    inputs: {one: 1, two: 1}
+    shape: value
+    code: fposmod({one}, {two})
+    note: "fposmod matches Scratch's sign-follows-divisor modulo (plain % is int-only)"
+  (property) of (target):
+    inputs: {property: abs, target: 1}
+    shape: value
+    code: |
+      {property}(({target}))
+    note: "VM mathop options: abs floor ceiling sqrt sin cos tan asin acos atan ln log log2 e^ 10^; GDScript map: abs floor ceil sqrt, ln->log, log->log10 helper, log2->log2 helper, e^->exp, 10^->pow(10.0, x); trig helpers wrap deg_to_rad/rad_to_deg"
+  (bool1) or (bool2):
+    inputs: {bool1: true, bool2: true}
+    shape: value
+    code: (({bool1}) or ({bool2}))
+    note: "reporter (bool); the bool slots substitute to true/false literals"
+  (text) to (option v):
+    inputs: {text: apple, option: to_upper}
+    shape: value
+    code: ("{text}").{option}()
+    note: "assumption: the case block (VM operator_toUpperLowerCase: upper/lower) - upper -> to_upper, lower -> to_lower; if it is the cast block instead, use str()/float()/bool() the same way"
+  (base) ^ (exp):
+    inputs: {base: 2, exp: 3}
+    shape: value
+    code: pow({base}, {exp})
+    note: "reporter"
+  (one) ≠ (two):
+    inputs: {one: 50, two: 50}
+    shape: value
+    code: ({one} != {two})
+    note: "Unicode != maps to GDScript !="
+  (one) ≤ (two):
+    inputs: {one: 50, two: 50}
+    shape: value
+    code: ({one} <= {two})
+    note: "Unicode <= maps to GDScript <="
+  (one) ≥ (two):
+    inputs: {one: 50, two: 50}
+    shape: value
+    code: ({one} >= {two})
+    note: "Unicode >= maps to GDScript >="
+  constrain (value) min (min) max (max):
+    inputs: {value: 50, min: 0, max: 100}
+    shape: value
+    code: clampf({value}, {min}, {max})
+    note: "reporter; clampf clamps floats (clampi for ints)"
+  false:
+    shape: value
+    code: false
+    note: "reporter (constant)"
+  In (text) replace all (old) with (new):
+    inputs: {text: hello world, old: o, new: 0}
+    shape: value
+    code: ("{text}").replace("{old}", "{new}")
+    note: "reporter; String.replace replaces every occurrence"
+  in (text) replace first (old) with (new):
+    inputs: {text: hello world, old: o, new: 0}
+    shape: value
+    code: ("{text}").replacen("{old}", "{new}")
+    note: "reporter; String.replacen replaces only the first occurrence"
+  index of (text) in (term):
+    inputs: {text: hello world, term: o}
+    shape: value
+    code: (("{text}").find("{term}") + 1)
+    note: "reporter; assumed 1-based like Scratch lists (String.find is 0-based); 0 = not found"
+  interpolate (from) to (to) by (amount):
+    inputs: {from: 0, to: 100, amount: 0.5}
+    shape: value
+    code: lerpf({from}, {to}, {amount})
+    note: "reporter; VM formula ((to - from) * amount) + from == lerp; amount multiplies the span (0.5 = midpoint)"
+  javascript (code):
+    inputs: {code: 1 + 1}
+    shape: value
+    code: BetterDotBlocksOperatorLibrary.evaluate_expression("{code}", self)
+    note: "JS is not available; closest: evaluate GDScript source with Expression (sandboxed; can call methods on self)"
+  join (a) (b):
+    inputs: {a: apple, b: banana}
+    shape: value
+    code: ("{a}" + "{b}")
+    note: "reporter; text slots are quoted markers (numbers stringify the same way)"
+  join (a) (b) (c):
+    inputs: {a: apple, b: banana, c: cat}
+    shape: value
+    code: ("{a}" + "{b}" + "{c}")
+    note: "reporter"
+  Join (expandable):
+    shape: value
+    code: ""
+    note: "the label shows no slots; expandable join: the loader chains the block's text inputs with + (each input becomes a quoted literal) - empty result shown"
+  last index of (text) in (term):
+    inputs: {text: hello world, term: o}
+    shape: value
+    code: (("{text}").rfind("{term}") + 1)
+    note: "reporter; assumed 1-based (String.rfind is 0-based); rfind returns -1 when missing -> 0"
+  length of (text) (Operators):
+    inputs: {text: apple}
+    shape: value
+    code: ("{text}").length()
+    note: "reporter; string length (Lists has the list version)"
+  letters from (from) to (to) in (text):
+    inputs: {text: hello, from: 1, to: 3}
+    shape: value
+    code: BetterDotBlocksOperatorLibrary.letters_from_to("{text}", {from}, {to})
+    note: "reporter; 1-based inclusive (Scratch semantics) via a helper that ships with the extension: return text.substr(from - 1, to - from + 1) - the from slot would be needed twice, which the one-marker rule forbids"
+  match (text) with regex (regex) (flags):
+    inputs: {regex: \\d+, flags: , text: 123}
+    shape: value
+    code: (RegEx.create_from_string("{regex}" + "{flags}").search("{text}") != null)
+    note: "reporter (bool); pattern + flags concatenated (VM uses new RegExp(reg, rule)); Godot RegEx ignores JS flags (i/g); PenguinMod reports the matches list - closest alternative is this boolean"
+  new line:
+    shape: value
+    code: "\n"
+    note: "reporter (constant); the GDScript newline literal"
+  pick random (min) to (max):
+    inputs: {min: 1, max: 10}
+    shape: value
+    code: randi_range({min}, {max})
+    note: "reporter; integer pick like Scratch with integer bounds - use randf_range for decimal bounds"
+  round (num):
+    inputs: {num: 1}
+    shape: value
+    code: round({num})
+    note: "reporter; round() returns a float - wrap in int() for an integer"
+  tab character:
+    shape: value
+    code: "\t"
+    note: "reporter (constant); the GDScript tab literal"
+  true:
+    shape: value
+    code: true
+    note: "reporter (constant)"

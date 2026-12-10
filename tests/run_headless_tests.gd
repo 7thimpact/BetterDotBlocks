@@ -34,6 +34,7 @@ func _run_frame_dependent_checks() -> void:
 	preload("res://tests/variable_typing_checks.gd").new().run_checks(_assert_true, _assert_equals)
 	await preload("res://tests/multi_select_checks.gd").new().run_checks(self, _assert_true, _assert_equals)
 	preload("res://tests/trailing_comment_checks.gd").new().run_checks(_assert_true, _assert_equals)
+	await preload("res://tests/yaml_v2_broadcast_checks.gd").new().run_checks(self, _assert_true, _assert_equals)
 	await _verify_mode_transitions()
 	await _verify_error_display()
 	_print_summary_and_quit()
@@ -431,8 +432,9 @@ func _build_preset_probe_source(base_class_name: String, template: BetterDotBloc
 	var probe_header: String = "extends " + base_class_name + "\nvar my_variable = 0\nvar my_list: Array = []\n"
 	if expanded_code.begins_with("func "):
 		return probe_header + expanded_code + "\n\tpass\n"
-	# Wrap in a loop so loop-only blocks such as break and continue are checked in valid context.
-	var probe_body: String = "func _probe_body() -> void:\n\tfor _probe_index in range(1):\n"
+	# Wrap in a loop so loop-only blocks such as break and continue are checked in valid context, and
+	# take `content` like a broadcast receiver, so the 'received content' block is checked where it is used.
+	var probe_body: String = "func _probe_body(content: Variant = null) -> void:\n\tfor _probe_index in range(1):\n"
 	if template.identity.shape_kind == BetterDotBlocksTemplate.ShapeKind.VALUE_EXPRESSION:
 		return probe_header + probe_body + "\t\tvar _probe_value = " + expanded_code + "\n"
 	for code_line: String in expanded_code.split("\n"):

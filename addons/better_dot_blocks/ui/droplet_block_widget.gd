@@ -1370,7 +1370,12 @@ func _build_preview_sockets(
 		preview_sockets.append(
 			BetterDotBlocksSocketData.new(socket_identifier, placeholder_value, default_value)
 		)
-	return preview_sockets
+	if template_format.palette_socket_order.size() != socket_count:
+		return preview_sockets
+	var ordered_sockets: Array[BetterDotBlocksSocketData] = []
+	for socket_index: int in template_format.palette_socket_order:
+		ordered_sockets.append(preview_sockets[socket_index])
+	return ordered_sockets
 
 
 func _create_palette_drag_preview(template: BetterDotBlocksTemplate) -> Control:
