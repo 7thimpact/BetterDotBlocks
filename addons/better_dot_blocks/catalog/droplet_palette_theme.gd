@@ -69,10 +69,10 @@ const ERROR_STRIP_BACKGROUND_COLOR: Color = Color("#fdecea")
 const DARK_ERROR_STRIP_BACKGROUND_COLOR: Color = Color("#3d2428")
 const ERROR_STRIP_TEXT_COLOR: Color = Color("#a31515")
 const DARK_ERROR_STRIP_TEXT_COLOR: Color = Color("#ffb4ab")
-const ERROR_GUTTER_TEXT_COLOR: Color = Color("#ffffff")
-const DARK_ERROR_GUTTER_TEXT_COLOR: Color = Color("#1d2229")
 const WARNING_MUTED_TEXT_COLOR: Color = Color("#8a6a14")
 const DARK_WARNING_MUTED_TEXT_COLOR: Color = Color("#bfa46a")
+const WARNING_DOT_COLOR: Color = Color("#e0a800")
+const DARK_WARNING_DOT_COLOR: Color = Color("#ffcc33")
 const ERROR_OUTLINE_WIDTH_PIXELS: float = 2.4
 
 # Window-adjusted viewport and palette proportions (Issue #5)
@@ -232,8 +232,8 @@ static func resolve_error_strip_text_color(is_dark_theme: bool) -> Color:
 	return DARK_ERROR_STRIP_TEXT_COLOR if is_dark_theme else ERROR_STRIP_TEXT_COLOR
 
 
-static func resolve_error_gutter_text_color(is_dark_theme: bool) -> Color:
-	return DARK_ERROR_GUTTER_TEXT_COLOR if is_dark_theme else ERROR_GUTTER_TEXT_COLOR
+static func resolve_warning_dot_color(is_dark_theme: bool) -> Color:
+	return DARK_WARNING_DOT_COLOR if is_dark_theme else WARNING_DOT_COLOR
 
 
 static func resolve_warning_muted_text_color(is_dark_theme: bool) -> Color:

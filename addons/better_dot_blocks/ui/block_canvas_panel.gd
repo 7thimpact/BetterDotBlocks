@@ -41,8 +41,11 @@ const GUTTER_HORIZONTAL_PADDING_PIXELS: float = 6.0
 const MINIMUM_GUTTER_TEXT_WIDTH_PIXELS: float = 1.0
 const EMPTY_GUTTER_HEADER_HALF_HEIGHT_PIXELS: float = 14.0
 const BASELINE_CENTER_FRACTION: float = 0.5
-const ERROR_LINE_PILL_VERTICAL_PADDING_PIXELS: float = 2.0
-const ERROR_LINE_PILL_HORIZONTAL_INSET_PIXELS: float = 3.0
+## The issue dot column sits left of the line numbers, like breakpoints in Godot's text editor.
+const ISSUE_DOT_COLUMN_WIDTH_PIXELS: float = 14.0
+const ISSUE_DOT_RADIUS_PIXELS: float = 4.5
+const ISSUE_DOT_LEFT_INSET_PIXELS: float = 3.0
+const ISSUE_HOVER_HALF_HEIGHT_FRACTION: float = 0.5
 # The drag preview pins its top edge exactly on the chosen slot, so the bar must draw above it.
 const DROP_HIGHLIGHT_Z_INDEX: int = 1
 
@@ -58,6 +61,35 @@ class LineNumberGutter extends Control:
 	var _is_dark_theme: bool = false
 	var _scale_fraction: float = 1.0
 	var _error_line_numbers: Array[int] = []
+	## Line number -> Array of BetterDotBlocksScriptErrorReport.ScriptIssue.
+	var _issues_by_line_number: Dictionary = {}
+
+	func set_issues_by_line_number(issues_by_line_number: Dictionary) -> void:
+		_issues_by_line_number = issues_by_line_number
+		queue_redraw()
+
+	func get_issues_by_line_number() -> Dictionary:
+		return _issues_by_line_number
+
+	## Hovering a dot lists every error and warning on that line.
+	func _get_tooltip(at_position: Vector2) -> String:
+		var line_number: int = find_line_number_at(at_position.y)
+		if not _issues_by_line_number.has(line_number):
+			return ""
+		var tooltip_lines: PackedStringArray = []
+		for issue: BetterDotBlocksScriptErrorReport.ScriptIssue in _issues_by_line_number[line_number]:
+			tooltip_lines.append(issue.format_for_tooltip())
+		return "Line %d\n%s" % [line_number, "\n".join(tooltip_lines)]
+
+	func find_line_number_at(local_vertical_pixels: float) -> int:
+		var half_row_height_pixels: float = (
+			_code_font.get_height(_resolve_font_size_pixels()) * ISSUE_HOVER_HALF_HEIGHT_FRACTION
+		)
+		for marker: BetterDotBlocksBlockWidget.LineNumberMarker in _markers:
+			var local_center_pixels: float = marker.vertical_center_global_pixels - global_position.y
+			if absf(local_center_pixels - local_vertical_pixels) <= half_row_height_pixels:
+				return marker.line_number
+		return BetterDotBlocksScriptErrorReport.NO_LINE_NUMBER
 
 	func set_dark_theme(is_dark_theme: bool) -> void:
 		_is_dark_theme = is_dark_theme
@@ -75,18 +107,19 @@ class LineNumberGutter extends Control:
 	func set_scale_fraction(scale_fraction: float) -> void:
 		_scale_fraction = scale_fraction
 		custom_minimum_size.x = BetterDotBlocksPaletteTheme.scale_pixels(
-			float(BetterDotBlocksPaletteTheme.GUTTER_MINIMUM_WIDTH_PIXELS),
+			float(BetterDotBlocksPaletteTheme.GUTTER_MINIMUM_WIDTH_PIXELS) + ISSUE_DOT_COLUMN_WIDTH_PIXELS,
 			scale_fraction
 		)
 		queue_redraw()
 
 	func _init() -> void:
 		custom_minimum_size = Vector2(
-			float(BetterDotBlocksPaletteTheme.GUTTER_MINIMUM_WIDTH_PIXELS),
+			float(BetterDotBlocksPaletteTheme.GUTTER_MINIMUM_WIDTH_PIXELS) + ISSUE_DOT_COLUMN_WIDTH_PIXELS,
 			0.0
 		)
 		size_flags_vertical = Control.SIZE_EXPAND_FILL
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# PASS so dots can show tooltips; drops still bubble up to the canvas.
+		mouse_filter = Control.MOUSE_FILTER_PASS
 
 	func set_line_markers(
 		updated_markers: Array[BetterDotBlocksBlockWidget.LineNumberMarker]
@@ -116,9 +149,26 @@ class LineNumberGutter extends Control:
 			var local_center_pixels: float = (
 				marker.vertical_center_global_pixels - global_position.y
 			)
-			if _error_line_numbers.has(marker.line_number):
-				_draw_error_line_pill(local_center_pixels)
+			if _issues_by_line_number.has(marker.line_number):
+				_draw_issue_dot(marker.line_number, local_center_pixels)
 			_draw_centered_line_label(str(marker.line_number), local_center_pixels)
+
+	## Red when the line has any error, yellow when it only has warnings.
+	func _draw_issue_dot(line_number: int, vertical_center_pixels: float) -> void:
+		var has_error: bool = false
+		for issue: BetterDotBlocksScriptErrorReport.ScriptIssue in _issues_by_line_number[line_number]:
+			has_error = has_error or not issue.is_warning
+		var dot_color: Color = (
+			BetterDotBlocksPaletteTheme.resolve_error_accent_color(_is_dark_theme)
+			if has_error
+			else BetterDotBlocksPaletteTheme.resolve_warning_dot_color(_is_dark_theme)
+		)
+		var radius_pixels: float = ISSUE_DOT_RADIUS_PIXELS * _scale_fraction
+		var center_point: Vector2 = Vector2(
+			(ISSUE_DOT_LEFT_INSET_PIXELS * _scale_fraction) + radius_pixels,
+			vertical_center_pixels
+		)
+		draw_circle(center_point, radius_pixels, dot_color)
 
 	func _resolve_font_size_pixels() -> int:
 		return BetterDotBlocksPaletteTheme.scale_integer_pixels(
@@ -126,24 +176,9 @@ class LineNumberGutter extends Control:
 			_scale_fraction
 		)
 
-	## Mirrors the text editor's red error line: a marker the eye finds while scrolling.
-	func _draw_error_line_pill(vertical_center_pixels: float) -> void:
-		var font_size_pixels: int = _resolve_font_size_pixels()
-		var half_height_pixels: float = (
-			_code_font.get_height(font_size_pixels) * BASELINE_CENTER_FRACTION
-			+ ERROR_LINE_PILL_VERTICAL_PADDING_PIXELS
-		)
-		var pill_rect: Rect2 = Rect2(
-			ERROR_LINE_PILL_HORIZONTAL_INSET_PIXELS,
-			vertical_center_pixels - half_height_pixels,
-			size.x - ERROR_LINE_PILL_HORIZONTAL_INSET_PIXELS - ERROR_LINE_PILL_HORIZONTAL_INSET_PIXELS,
-			half_height_pixels + half_height_pixels
-		)
-		draw_rect(pill_rect, BetterDotBlocksPaletteTheme.resolve_error_accent_color(_is_dark_theme))
-
 	func _resolve_line_text_color(line_text: String) -> Color:
 		if line_text.is_valid_int() and _error_line_numbers.has(line_text.to_int()):
-			return BetterDotBlocksPaletteTheme.resolve_error_gutter_text_color(_is_dark_theme)
+			return BetterDotBlocksPaletteTheme.resolve_error_accent_color(_is_dark_theme)
 		return BetterDotBlocksPaletteTheme.resolve_gutter_text_color(_is_dark_theme)
 
 	func _draw_centered_line_label(
@@ -923,6 +958,7 @@ func _refresh_error_highlight() -> void:
 	if error_display.get_report().has_errors():
 		gutter_error_line_numbers.append_array(error_display.get_report().collect_highlight_line_numbers())
 	_layout.gutter.set_error_line_numbers(gutter_error_line_numbers)
+	_layout.gutter.set_issues_by_line_number(error_display.get_report().collect_issues_by_line_number())
 
 
 ## Shows Godot's latest validation result; an empty report clears the strip and outlines.
@@ -933,6 +969,22 @@ func display_script_error_report(report: BetterDotBlocksScriptErrorReport) -> vo
 
 func get_error_display() -> BetterDotBlocksCanvasErrorDisplay:
 	return _layout.error_display
+
+
+func get_gutter_issues_by_line_number() -> Dictionary:
+	if _layout.gutter == null:
+		return {}
+	return _layout.gutter.get_issues_by_line_number()
+
+
+func get_gutter_tooltip_at_line(line_number: int) -> String:
+	if _layout.gutter == null:
+		return ""
+	for marker: BetterDotBlocksBlockWidget.LineNumberMarker in _layout.gutter._markers:
+		if marker.line_number == line_number:
+			var local_point: Vector2 = Vector2(1.0, marker.vertical_center_global_pixels - _layout.gutter.global_position.y)
+			return _layout.gutter._get_tooltip(local_point)
+	return ""
 
 
 func get_gutter_error_line_numbers() -> Array[int]:

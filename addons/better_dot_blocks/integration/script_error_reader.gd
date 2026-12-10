@@ -21,6 +21,15 @@ const MESSAGE_GROUP_INDEX: int = 3
 const ERROR_COUNT_BUTTON_OFFSET: int = 0
 const WARNING_COUNT_BUTTON_OFFSET: int = 1
 const FIRST_LINE_NUMBER: int = 1
+## Panel lines read "Line 8:message" (errors) or "[Ignore]Line 6 (UNUSED_VARIABLE):message"
+## (warnings). "Line" and "Ignore" are translated, so only the number, code and colon are matched.
+const ISSUE_LINE_PATTERN: String = "^\\D*?(\\d+)(?:\\s*\\(([A-Z0-9_]+)\\))?\\s*:(.*)$"
+const ISSUE_LINE_GROUP_INDEX: int = 1
+const ISSUE_CODE_GROUP_INDEX: int = 2
+const ISSUE_MESSAGE_GROUP_INDEX: int = 3
+## ScriptTextEditor puts its warnings panel, then its errors panel, after the CodeTextEditor.
+const WARNINGS_PANEL_ORDER: int = 0
+const ERRORS_PANEL_ORDER: int = 1
 
 
 class StatusBarControls extends RefCounted:
@@ -31,6 +40,7 @@ class StatusBarControls extends RefCounted:
 
 
 static var _location_expression: RegEx = null
+static var _issue_line_expression: RegEx = null
 
 
 static func read_report(code_edit: CodeEdit) -> BetterDotBlocksScriptErrorReport:
@@ -46,7 +56,71 @@ static func read_report(code_edit: CodeEdit) -> BetterDotBlocksScriptErrorReport
 		1 if report.has_errors() else 0
 	)
 	report.warning_count = read_count_button(status_controls.warning_count_button)
+	read_issue_panels(code_edit, report)
+	if report.issues.is_empty():
+		add_fallback_error_issues(report)
 	return report
+
+
+## Reads every listed error and warning, with messages, from the editor's hidden issue panels.
+static func read_issue_panels(code_edit: CodeEdit, report: BetterDotBlocksScriptErrorReport) -> void:
+	var issue_panels: Array[RichTextLabel] = find_issue_panels(code_edit)
+	if issue_panels.size() <= ERRORS_PANEL_ORDER:
+		return
+	apply_issue_panel_text(report, issue_panels[ERRORS_PANEL_ORDER].get_parsed_text(), false)
+	apply_issue_panel_text(report, issue_panels[WARNINGS_PANEL_ORDER].get_parsed_text(), true)
+	report.warning_count = maxi(report.warning_count, _count_warnings(report))
+
+
+static func apply_issue_panel_text(
+	report: BetterDotBlocksScriptErrorReport,
+	panel_text: String,
+	is_warning_panel: bool
+) -> void:
+	for panel_line: String in panel_text.split("\n", false):
+		var issue_match: RegExMatch = _resolve_issue_line_expression().search(panel_line.strip_edges())
+		if issue_match == null:
+			continue
+		report.add_issue(BetterDotBlocksScriptErrorReport.ScriptIssue.new(
+			issue_match.get_string(ISSUE_LINE_GROUP_INDEX).to_int(),
+			is_warning_panel,
+			issue_match.get_string(ISSUE_MESSAGE_GROUP_INDEX).strip_edges(),
+			issue_match.get_string(ISSUE_CODE_GROUP_INDEX)
+		))
+
+
+## Without the panels (another editor layout) the status bar's first error still gets a dot.
+static func add_fallback_error_issues(report: BetterDotBlocksScriptErrorReport) -> void:
+	var primary_line_number: int = report.resolve_primary_line_number()
+	for line_number: int in report.collect_highlight_line_numbers():
+		var message: String = report.first_error_message if line_number == primary_line_number else ""
+		report.add_issue(BetterDotBlocksScriptErrorReport.ScriptIssue.new(
+			line_number,
+			false,
+			message if not message.is_empty() else "This line has an error."
+		))
+
+
+## The RichTextLabels next to the CodeTextEditor, in order: warnings panel, then errors panel.
+static func find_issue_panels(code_edit: CodeEdit) -> Array[RichTextLabel]:
+	var issue_panels: Array[RichTextLabel] = []
+	if not is_instance_valid(code_edit) or code_edit.get_parent() == null:
+		return issue_panels
+	var editor_split: Node = code_edit.get_parent().get_parent()
+	if editor_split == null:
+		return issue_panels
+	for sibling_node: Node in editor_split.get_children():
+		if sibling_node is RichTextLabel:
+			issue_panels.append(sibling_node as RichTextLabel)
+	return issue_panels
+
+
+static func _count_warnings(report: BetterDotBlocksScriptErrorReport) -> int:
+	var warning_count: int = 0
+	for issue: BetterDotBlocksScriptErrorReport.ScriptIssue in report.issues:
+		if issue.is_warning:
+			warning_count += 1
+	return warning_count
 
 
 static func apply_status_error_text(report: BetterDotBlocksScriptErrorReport, status_text: String) -> void:
@@ -153,6 +227,12 @@ static func _is_idle_validation_timer(candidate_timer: Timer) -> bool:
 		if str(connected_callable.get_method()).ends_with(IDLE_TIMEOUT_METHOD_SUFFIX):
 			return true
 	return false
+
+
+static func _resolve_issue_line_expression() -> RegEx:
+	if _issue_line_expression == null:
+		_issue_line_expression = RegEx.create_from_string(ISSUE_LINE_PATTERN)
+	return _issue_line_expression
 
 
 static func _resolve_location_expression() -> RegEx:

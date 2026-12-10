@@ -12,6 +12,8 @@
   - Drop reporter/value blocks (`Operators`, `Logic`, `Sensing`, `Motion` reporters) directly into white input sockets, or click any socket to type GDScript inline.
   - Drag any canvas block back over the left palette area to remove it (or select a block and press `Delete` / `Backspace`, or right-click to `Duplicate` / `Delete`).
   - `Ctrl+Z` undoes and `Ctrl+Shift+Z` / `Ctrl+Y` redoes block edits (`Cmd` on macOS). Every block edit is one step in the script's own undo history, so undo works the same in block and text view.
+- **Live Errors & Warnings:**
+  - The block view's line gutter shows a **red dot** on every line Godot reports an error for and a **yellow dot** on lines with warnings, updating within about a second of each edit. Hover a dot to read Godot's messages for that line (warnings include their code, such as `UNUSED_VARIABLE`).
 - **Block Search & Pinned Blocks:**
   - Type in the palette's **Search blocks** field (`Ctrl+F`, `Cmd+F` on macOS) to search every category the current filter shows, by block label, category name, generated GDScript (for example `is_key_pressed`), or preset note. Results are grouped under category headings; press `Enter` to insert the best match, `Esc` to clear.
   - Your **5 most recent searches** appear as one-click chips under the field. A search counts once you use one of its results.

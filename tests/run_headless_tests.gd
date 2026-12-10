@@ -30,6 +30,7 @@ func _run_frame_dependent_checks() -> void:
 	await preload("res://tests/expression_block_checks.gd").new().run_checks(self, _assert_true, _assert_equals)
 	await preload("res://tests/palette_search_pin_checks.gd").new().run_checks(self, _assert_true, _assert_equals)
 	await preload("res://tests/game_runtime_checks.gd").new().run_checks(self, _assert_true, _assert_equals)
+	await preload("res://tests/issue_dot_checks.gd").new().run_checks(self, _assert_true, _assert_equals)
 	await _verify_mode_transitions()
 	await _verify_error_display()
 	_print_summary_and_quit()
