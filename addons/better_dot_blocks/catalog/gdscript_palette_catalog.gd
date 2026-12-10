@@ -90,6 +90,13 @@ const TEMPLATE_ENUM_ANONYMOUS_COMPACT: String = "enum_anonymous_compact"
 const TEMPLATE_BREAKPOINT: String = "control_breakpoint"
 const TEMPLATE_INLINE_IF: String = "control_inline_if"
 const TEMPLATE_INLINE_ELSE: String = "control_inline_else"
+const TEMPLATE_INLINE_ELIF: String = "control_inline_elif"
+const TEMPLATE_INLINE_WHILE: String = "control_inline_while"
+const TEMPLATE_INLINE_FOR: String = "control_inline_for"
+const TEMPLATE_INLINE_FUNC: String = "function_inline"
+const TEMPLATE_INLINE_FUNC_TYPED: String = "function_inline_typed"
+const TEMPLATE_INLINE_STATIC_FUNC: String = "function_static_inline"
+const TEMPLATE_INLINE_STATIC_FUNC_TYPED: String = "function_static_inline_typed"
 const TEMPLATE_ANNOTATION: String = "annotation_line"
 const TEMPLATE_ANNOTATION_WITH_ARGUMENTS: String = "annotation_with_arguments"
 const TEMPLATE_DOC_COMMENT: String = "doc_comment_line"
@@ -654,6 +661,13 @@ func _register_class_structure_templates() -> void:
 		[TEMPLATE_BREAKPOINT, ["breakpoint"], [], "breakpoint", false, false],
 		[TEMPLATE_INLINE_IF, ["if ", ": ", ""], ["not is_inside_tree()", "return"], "if {0}: {1}", false, true],
 		[TEMPLATE_INLINE_ELSE, ["else: ", ""], ["pass"], "else: {0}", false, false],
+		[TEMPLATE_INLINE_ELIF, ["elif ", ": ", ""], ["is_paused", "return"], "elif {0}: {1}", false, false],
+		[TEMPLATE_INLINE_WHILE, ["while ", ": ", ""], ["is_running", "step()"], "while {0}: {1}", false, false],
+		[TEMPLATE_INLINE_FOR, ["for ", " in ", ": ", ""], ["item", "items", "print(item)"], "for {0} in {1}: {2}", false, false],
+		[TEMPLATE_INLINE_FUNC_TYPED, ["func ", "(", ") -> ", ": ", ""], ["is_alive", "", "bool", "return true"], "func {0}({1}) -> {2}: {3}", false, false],
+		[TEMPLATE_INLINE_FUNC, ["func ", "(", "): ", ""], ["reset", "", "pass"], "func {0}({1}): {2}", false, false],
+		[TEMPLATE_INLINE_STATIC_FUNC_TYPED, ["static func ", "(", ") -> ", ": ", ""], ["create", "", "int", "return 1"], "static func {0}({1}) -> {2}: {3}", false, false],
+		[TEMPLATE_INLINE_STATIC_FUNC, ["static func ", "(", "): ", ""], ["reset_all", "", "pass"], "static func {0}({1}): {2}", false, false],
 		[TEMPLATE_ANNOTATION, ["@", ""], ["tool"], "@{0}", false, true],
 		[TEMPLATE_ANNOTATION_WITH_ARGUMENTS, ["@", "(", ")"], ["export_group", "\"Movement\""], "@{0}({1})", false, true],
 		[TEMPLATE_MATCH, ["match ", ":"], ["state"], "match {0}:", true, true],

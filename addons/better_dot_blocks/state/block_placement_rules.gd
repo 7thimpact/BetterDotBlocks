@@ -107,7 +107,7 @@ static func _continues_a_chain(
 	if previous_node == null or not BetterDotBlocksBranchChain.OPENING_TEMPLATE_IDS.has(previous_node.identity.template_id):
 		return false
 	var last_moved_node: BetterDotBlocksNode = moved_nodes[moved_nodes.size() - 1]
-	if last_moved_node.identity.template_id != BetterDotBlocksPaletteCatalog.TEMPLATE_ELSE:
+	if not BetterDotBlocksBranchChain.is_closing(last_moved_node):
 		return true
 	var next_node: BetterDotBlocksNode = _find_code_neighbour(target_list, insertion_index, 1)
 	return next_node == null or not BetterDotBlocksBranchChain.is_continuation(next_node)
