@@ -285,15 +285,17 @@ func update_selected_node_highlight(
 	selected_node_id: int,
 	selected_container_node_id: int
 ) -> void:
-	_style.is_selected_node = (
+	var is_selected_node: bool = (
 		not _model.is_palette_preview
 		and selected_node_id != BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
 		and _model.node_id == selected_node_id
 	)
-	_model.is_selected_container = (
-		_model.has_indent_body and _model.node_id == selected_container_node_id
-	)
-	queue_redraw()
+	var is_selected_container: bool = _model.has_indent_body and _model.node_id == selected_container_node_id
+	# Only blocks whose highlight changed redraw, so a click in a long script stays instant.
+	if is_selected_node != _style.is_selected_node or is_selected_container != _model.is_selected_container:
+		_style.is_selected_node = is_selected_node
+		_model.is_selected_container = is_selected_container
+		queue_redraw()
 	for descendant_widget: BetterDotBlocksBlockWidget in _list_descendant_widgets():
 		descendant_widget.update_selected_node_highlight(selected_node_id, selected_container_node_id)
 
