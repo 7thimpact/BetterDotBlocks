@@ -48,14 +48,24 @@ func _collect_stack_from(location: BetterDotBlocksTreeEditor.LocatedBlockParent,
 	return stack_node_ids
 
 
-## Document order, without blocks already carried inside another member's body or sockets.
+## Document order, without blocks already carried inside another member's body or sockets. An
+## `if` brings its `elif` and `else` branches, which cannot stand without it.
 func order_and_normalize_group(workspace: BetterDotBlocksWorkspaceState, node_ids: Array[int]) -> Array[int]:
 	var wanted_ids_by_node_id: Dictionary = {}
 	for node_id: int in node_ids:
 		wanted_ids_by_node_id[node_id] = true
+		_add_branch_followers(workspace, node_id, wanted_ids_by_node_id)
 	var ordered_ids: Array[int] = []
 	_collect_outermost_in_order(workspace.document.root_blocks, wanted_ids_by_node_id, ordered_ids)
 	return ordered_ids
+
+
+func _add_branch_followers(workspace: BetterDotBlocksWorkspaceState, node_id: int, wanted_ids_by_node_id: Dictionary) -> void:
+	var location: BetterDotBlocksTreeEditor.LocatedBlockParent = _tree_editor.locate_block_parent(workspace, node_id)
+	if location == null:
+		return
+	for follower: BetterDotBlocksNode in BetterDotBlocksBranchChain.collect_followers(location.parent_list, location.index_in_parent):
+		wanted_ids_by_node_id[follower.identity.node_id] = true
 
 
 func _collect_outermost_in_order(
@@ -91,20 +101,37 @@ func relocate_group(
 		target_container_node_id
 	)
 	var adjusted_index: int = _count_positions_left_after_lift(destination_list, group_nodes, insertion_index)
+	if not _can_place_group(workspace, group_nodes, destination_list, target_container_node_id, adjusted_index):
+		return false
 	# Lifting a block out must not reset the nested drop target when that target is the block itself.
 	var selected_container_node_id: int = workspace.document.selected_container_node_id
 	for group_node: BetterDotBlocksNode in group_nodes:
 		_tree_editor.delete_node_by_id(workspace, group_node.identity.node_id)
 	workspace.document.selected_container_node_id = selected_container_node_id
 	_tree_editor.remove_placeholder_pass_before_insert(destination_list, target_container_node_id)
-	var clamped_index: int = BetterDotBlocksTreeEditor.keep_final_newline_last(
-		workspace, destination_list, clampi(adjusted_index, 0, destination_list.size())
+	var clamped_index: int = BetterDotBlocksTreeEditor.settle_insertion_index(
+		workspace, destination_list, clampi(adjusted_index, 0, destination_list.size()), group_nodes[0]
 	)
 	for group_offset: int in range(group_nodes.size()):
 		destination_list.insert(clamped_index + group_offset, group_nodes[group_offset])
 	workspace.document.selected_node_id = group_nodes[0].identity.node_id
 	workspace.mode.has_unsynced_block_changes = true
 	return true
+
+
+func _can_place_group(
+	workspace: BetterDotBlocksWorkspaceState,
+	group_nodes: Array[BetterDotBlocksNode],
+	destination_list: Array[BetterDotBlocksNode],
+	target_container_node_id: int,
+	adjusted_index: int
+) -> bool:
+	var remaining_list: Array[BetterDotBlocksNode] = []
+	for list_node: BetterDotBlocksNode in destination_list:
+		if not group_nodes.has(list_node):
+			remaining_list.append(list_node)
+	var destination_parent: BetterDotBlocksNode = _tree_editor.find_node_by_id(workspace.document.root_blocks, target_container_node_id)
+	return BetterDotBlocksPlacementRules.can_place(group_nodes, destination_parent, remaining_list, clampi(adjusted_index, 0, remaining_list.size()))
 
 
 func delete_group(workspace: BetterDotBlocksWorkspaceState, node_ids: Array[int]) -> bool:

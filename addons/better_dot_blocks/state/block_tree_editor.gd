@@ -78,7 +78,8 @@ func insert_template_at_position(
 		template,
 		palette_catalog
 	)
-	var effective_index: int = keep_final_newline_last(workspace, target_list, insertion_index)
+	var first_inserted_node: BetterDotBlocksNode = null if nodes_to_insert.is_empty() else nodes_to_insert[0]
+	var effective_index: int = settle_insertion_index(workspace, target_list, insertion_index, first_inserted_node)
 	_splice_nodes_into_list(target_list, nodes_to_insert, effective_index)
 	workspace.mode.has_unsynced_block_changes = true
 	if not nodes_to_insert.is_empty():
@@ -90,6 +91,18 @@ func insert_template_at_position(
 ## A script's last blank line is its closing newline. Blocks dropped or pasted at the very end of
 ## the script go above it, so the file keeps ending in a newline (Godot 4.3 cannot parse a lambda
 ## on a last line without one). APPEND_AT_END_INDEX and indices past the end count as the end.
+## Where blocks asked to go at requested_index land: above the script's closing newline and never
+## between an `if` and its `elif` or `else`.
+static func settle_insertion_index(
+	workspace: BetterDotBlocksWorkspaceState,
+	target_list: Array[BetterDotBlocksNode],
+	requested_index: int,
+	first_inserted_node: BetterDotBlocksNode
+) -> int:
+	var effective_index: int = keep_final_newline_last(workspace, target_list, requested_index)
+	return BetterDotBlocksBranchChain.settle_insertion_index(target_list, effective_index, first_inserted_node)
+
+
 static func keep_final_newline_last(
 	workspace: BetterDotBlocksWorkspaceState,
 	target_list: Array[BetterDotBlocksNode],
@@ -124,6 +137,9 @@ func relocate_existing_node(
 		return false
 	if _contains_descendant_id(dragged_node, target_container_node_id):
 		return false
+	var chain_node_ids: Array[int] = _collect_chain_node_ids(workspace, dragged_node_id)
+	if chain_node_ids.size() > 1:
+		return BetterDotBlocksBlockGroupMover.new().relocate_group(workspace, chain_node_ids, target_container_node_id, target_insertion_index)
 
 	var source_location: LocatedBlockParent = _locate_parent_list(
 		workspace.document.root_blocks,
@@ -145,8 +161,13 @@ func relocate_existing_node(
 	)
 
 	source_location.parent_list.remove_at(source_location.index_in_parent)
+	var moved_nodes: Array[BetterDotBlocksNode] = [dragged_node]
+	var destination_parent: BetterDotBlocksNode = find_node_by_id(workspace.document.root_blocks, target_container_node_id)
+	if not BetterDotBlocksPlacementRules.can_place(moved_nodes, destination_parent, destination_list, clampi(adjusted_index, 0, destination_list.size())):
+		source_location.parent_list.insert(source_location.index_in_parent, dragged_node)
+		return false
 	_remove_single_placeholder_pass(destination_list, target_container_node_id)
-	var clamped_target: int = keep_final_newline_last(workspace, destination_list, clampi(adjusted_index, 0, destination_list.size()))
+	var clamped_target: int = settle_insertion_index(workspace, destination_list, clampi(adjusted_index, 0, destination_list.size()), dragged_node)
 	destination_list.insert(clamped_target, dragged_node)
 	workspace.document.selected_node_id = dragged_node_id
 	workspace.mode.has_unsynced_block_changes = true
@@ -316,7 +337,8 @@ func _move_socket_block_to_line(
 	)
 	_remove_single_placeholder_pass(destination_list, target_container_node_id)
 	var requested_index: int = destination_list.size() if target_insertion_index < 0 else target_insertion_index
-	destination_list.insert(clampi(requested_index, 0, destination_list.size()), dragged_node)
+	var settled_index: int = settle_insertion_index(workspace, destination_list, clampi(requested_index, 0, destination_list.size()), dragged_node)
+	destination_list.insert(settled_index, dragged_node)
 	workspace.document.selected_node_id = dragged_node.identity.node_id
 	workspace.mode.has_unsynced_block_changes = true
 	return true
@@ -337,7 +359,8 @@ func duplicate_node_by_id(
 		return null
 	var original_node: BetterDotBlocksNode = location.parent_list[location.index_in_parent]
 	var cloned_node: BetterDotBlocksNode = _clone_node_recursive(workspace, original_node)
-	location.parent_list.insert(location.index_in_parent + 1, cloned_node)
+	var settled_index: int = settle_insertion_index(workspace, location.parent_list, location.index_in_parent + 1, cloned_node)
+	location.parent_list.insert(settled_index, cloned_node)
 	workspace.document.selected_node_id = cloned_node.identity.node_id
 	workspace.mode.has_unsynced_block_changes = true
 	return cloned_node
@@ -370,6 +393,10 @@ func delete_node_by_id(
 	workspace: BetterDotBlocksWorkspaceState,
 	target_node_id: int
 ) -> bool:
+	# Deleting an `if` takes its `elif` and `else` branches with it; alone they would not parse.
+	for chain_node_id: int in _collect_chain_node_ids(workspace, target_node_id):
+		if chain_node_id != target_node_id:
+			_detach_node(workspace, chain_node_id)
 	if not _detach_node(workspace, target_node_id):
 		return false
 
@@ -381,6 +408,17 @@ func delete_node_by_id(
 		workspace.document.selected_node_id = BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
 	workspace.mode.has_unsynced_block_changes = true
 	return true
+
+
+## The node itself followed by the branches that belong to it when it is an `if`.
+func _collect_chain_node_ids(workspace: BetterDotBlocksWorkspaceState, node_id: int) -> Array[int]:
+	var chain_node_ids: Array[int] = [node_id]
+	var location: LocatedBlockParent = locate_block_parent(workspace, node_id)
+	if location == null:
+		return chain_node_ids
+	for follower: BetterDotBlocksNode in BetterDotBlocksBranchChain.collect_followers(location.parent_list, location.index_in_parent):
+		chain_node_ids.append(follower.identity.node_id)
+	return chain_node_ids
 
 
 ## Searches line blocks, their bodies, and value blocks nested in sockets at any depth.

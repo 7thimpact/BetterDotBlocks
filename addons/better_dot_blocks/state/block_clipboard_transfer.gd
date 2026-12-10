@@ -106,21 +106,14 @@ func _insert_after_selection(
 		for offset_index: int in range(pasted_nodes.size()):
 			workspace.document.root_blocks.insert(end_index + offset_index, pasted_nodes[offset_index])
 		return
-	var insertion_index: int = keep_final_newline_after(workspace, location, location.index_in_parent + 1)
+	var insertion_index: int = BetterDotBlocksTreeEditor.settle_insertion_index(
+		workspace, location.parent_list, location.index_in_parent + 1, pasted_nodes[0] if not pasted_nodes.is_empty() else null
+	)
 	if _is_lone_placeholder_pass(location):
 		location.parent_list.clear()
 		insertion_index = 0
 	for offset_index: int in range(pasted_nodes.size()):
 		location.parent_list.insert(insertion_index + offset_index, pasted_nodes[offset_index])
-
-
-## Pasting below the script's closing blank line still lands above it.
-static func keep_final_newline_after(
-	workspace: BetterDotBlocksWorkspaceState,
-	location: BetterDotBlocksTreeEditor.LocatedBlockParent,
-	requested_index: int
-) -> int:
-	return BetterDotBlocksTreeEditor.keep_final_newline_last(workspace, location.parent_list, requested_index)
 
 
 ## A body holding only `pass` gets real blocks, so the placeholder goes, as with palette drops.

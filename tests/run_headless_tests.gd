@@ -40,6 +40,7 @@ func _run_frame_dependent_checks() -> void:
 	preload("res://tests/script_structure_checks.gd").new().run_checks(_assert_true, _assert_equals)
 	preload("res://tests/block_clipboard_checks.gd").new().run_checks(_assert_true, _assert_equals)
 	preload("res://tests/source_fidelity_checks.gd").new().run_checks(_assert_true, _assert_equals)
+	preload("res://tests/block_placement_checks.gd").new().run_checks(_assert_true, _assert_equals)
 	await _verify_mode_transitions()
 	await _verify_error_display()
 	_print_summary_and_quit()

@@ -366,8 +366,8 @@ func _next_non_blank_is_more_indented(
 		var candidate_chunk: LogicalChunk = chunks[lookahead_index]
 		if candidate_chunk.is_blank_line:
 			continue
-		# A comment at or left of the header says nothing about its body; Godot skips it too.
-		if candidate_chunk.is_comment() and candidate_chunk.indentation_columns <= current_columns:
+		# Comments say nothing about a body, wherever they sit; Godot skips them too.
+		if candidate_chunk.is_comment():
 			continue
 		return candidate_chunk.indentation_columns > current_columns
 	return false

@@ -11,6 +11,12 @@ const COMMENT_TEMPLATE_IDS: PackedStringArray = [
 	BetterDotBlocksPaletteCatalog.TEMPLATE_DOC_COMMENT_BLANK,
 ]
 const FALLBACK_EMPTY_BODY_STATEMENT: String = "pass"
+## Properties whose body holds `set`/`get` accessors. Without accessors the trailing colon goes,
+## since `var health: int = 100:` with `pass` under it does not parse.
+const ACCESSOR_HOLDER_TEMPLATE_IDS: PackedStringArray = [
+	BetterDotBlocksPaletteCatalog.TEMPLATE_PROPERTY,
+	BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATED_PROPERTY,
+]
 
 
 ## Indentation for one body while writing: its depth, the whitespace in front of its lines, and
@@ -137,12 +143,25 @@ func _append_single_block(
 	var indentation_prefix: String = indentation.prefix
 	if structure.source_depth == indentation.depth:
 		indentation_prefix = kept_whitespace
-	var formatted_code: String = format_block_code(block_node) + block_node.content.trailing_comment
-	_append_code_lines_with_number(formatted_code, indentation_prefix, structure, output_lines)
+	var header_code: String = format_block_code(block_node)
+	var is_property_without_accessors: bool = _is_property_without_accessors(block_node)
+	if is_property_without_accessors:
+		header_code = header_code.trim_suffix(":")
+	_append_code_lines_with_number(header_code + block_node.content.trailing_comment, indentation_prefix, structure, output_lines)
 
 	if not structure.has_indent_body:
 		return
+	if is_property_without_accessors:
+		_append_block_sequence(structure.child_blocks, indentation.enter_body(structure), output_lines)
+		return
 	_append_compound_body(structure, indentation.enter_body(structure), output_lines)
+
+
+func _is_property_without_accessors(block_node: BetterDotBlocksNode) -> bool:
+	return (
+		ACCESSOR_HOLDER_TEMPLATE_IDS.has(block_node.identity.template_id)
+		and not _has_code_child(block_node.structure.child_blocks)
+	)
 
 
 func _append_code_lines_with_number(
@@ -171,11 +190,25 @@ func _append_compound_body(
 		output_lines.append(child_indentation.prefix + FALLBACK_EMPTY_BODY_STATEMENT)
 		return
 	_append_block_sequence(structure.child_blocks, child_indentation, output_lines)
+	if _has_code_child(structure.child_blocks):
+		return
+	# Comments alone are no body to Godot, so a `pass` follows them (before the trailing blank lines).
+	var trailing_blank_count: int = 0
+	while structure.child_blocks[structure.child_blocks.size() - 1 - trailing_blank_count].structure.is_blank_line:
+		trailing_blank_count += 1
+	output_lines.insert(output_lines.size() - trailing_blank_count, child_indentation.prefix + FALLBACK_EMPTY_BODY_STATEMENT)
 
 
 func _has_executable_child(child_blocks: Array[BetterDotBlocksNode]) -> bool:
 	for child_node in child_blocks:
 		if not child_node.structure.is_blank_line:
+			return true
+	return false
+
+
+func _has_code_child(child_blocks: Array[BetterDotBlocksNode]) -> bool:
+	for child_node: BetterDotBlocksNode in child_blocks:
+		if not child_node.structure.is_blank_line and not COMMENT_TEMPLATE_IDS.has(child_node.identity.template_id):
 			return true
 	return false
 
