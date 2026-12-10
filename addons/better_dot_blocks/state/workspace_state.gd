@@ -37,6 +37,9 @@ class WorkspaceDocumentState extends RefCounted:
 	var active_script: Script = null
 	var active_script_path: String = ""
 	var detected_extends_class: String = ""
+	## The script's indentation step as loaded, so pasted blocks keep it even once every block
+	## that showed it has been cut away.
+	var indentation_unit: String = "\t"
 	var root_blocks: Array[BetterDotBlocksNode] = []
 	var selected_node_id: int = NO_SELECTED_NODE_ID
 	## Extra blocks picked with Shift/Ctrl/Cmd-click or a selection box; empty for a plain single selection.
@@ -150,6 +153,7 @@ func reset_document_blocks(
 	document.next_node_id = maximum_existing_id + 1
 	mode.has_unsynced_block_changes = false
 	document.detected_extends_class = _detect_extends_class(parsed_blocks)
+	document.indentation_unit = BetterDotBlocksGdscriptSerializer.detect_indentation_unit(parsed_blocks)
 
 
 static func _detect_extends_class(blocks: Array[BetterDotBlocksNode]) -> String:

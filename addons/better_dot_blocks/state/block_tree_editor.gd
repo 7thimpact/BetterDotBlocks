@@ -481,7 +481,7 @@ func _parse_multiline_expansion(
 		workspace.document.next_node_id
 	)
 	workspace.document.next_node_id = parse_result.highest_node_id + 1
-	BetterDotBlocksGdscriptSerializer.forget_source_whitespace(parse_result.root_blocks)
+	BetterDotBlocksGdscriptSerializer.adopt_indentation(parse_result.root_blocks, workspace.document.indentation_unit)
 	return parse_result.root_blocks
 
 

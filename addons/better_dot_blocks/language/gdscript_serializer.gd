@@ -4,6 +4,12 @@ extends RefCounted
 ## Serializes BetterDotBlocksNode trees into tab-indented GDScript and updates line numbers.
 
 const INDENTATION_UNIT: String = "\t"
+const COMMENT_TEMPLATE_IDS: PackedStringArray = [
+	BetterDotBlocksPaletteCatalog.TEMPLATE_COMMENT,
+	BetterDotBlocksPaletteCatalog.TEMPLATE_COMMENT_TIGHT,
+	BetterDotBlocksPaletteCatalog.TEMPLATE_DOC_COMMENT,
+	BetterDotBlocksPaletteCatalog.TEMPLATE_DOC_COMMENT_BLANK,
+]
 const FALLBACK_EMPTY_BODY_STATEMENT: String = "pass"
 
 
@@ -42,17 +48,26 @@ func _create_root_indentation(root_blocks: Array[BetterDotBlocksNode]) -> BodyIn
 
 
 ## The script's own indentation step (a tab, or so many spaces), so new blocks match it and Godot
-## never sees tabs and spaces mixed. The most common step wins; scripts without one use a tab.
+## never sees tabs and spaces mixed. Tabs or spaces win by how many bodies use them. Tab scripts
+## step one tab, however many over-indented bodies use two; space scripts step by their most
+## common width. Scripts without bodies use a tab.
 static func detect_indentation_unit(root_blocks: Array[BetterDotBlocksNode]) -> String:
 	var step_counts_by_step: Dictionary = {}
 	_count_body_steps(root_blocks, step_counts_by_step)
-	var best_step: String = INDENTATION_UNIT
-	var best_count: int = 0
+	var tab_body_count: int = 0
+	var space_body_count: int = 0
+	var common_space_step: String = ""
 	for body_step: String in step_counts_by_step:
-		if int(step_counts_by_step[body_step]) > best_count:
-			best_step = body_step
-			best_count = int(step_counts_by_step[body_step])
-	return best_step
+		var body_count: int = int(step_counts_by_step[body_step])
+		if body_step == "\t".repeat(body_step.length()):
+			tab_body_count += body_count
+		elif body_step == " ".repeat(body_step.length()):
+			space_body_count += body_count
+			if body_count > int(step_counts_by_step.get(common_space_step, 0)):
+				common_space_step = body_step
+	if space_body_count > tab_body_count:
+		return common_space_step
+	return INDENTATION_UNIT
 
 
 static func _count_body_steps(blocks: Array[BetterDotBlocksNode], step_counts_by_step: Dictionary) -> void:
@@ -64,13 +79,38 @@ static func _count_body_steps(blocks: Array[BetterDotBlocksNode], step_counts_by
 
 
 ## Blocks parsed from text that is not this script (a paste, a preset's expansion) drop the
-## whitespace they were read with, so they are written with the script's own indentation.
-static func forget_source_whitespace(blocks: Array[BetterDotBlocksNode]) -> void:
+## code whitespace they were read with and take the script's step (indentation_unit), keeping it even
+## after every block that showed the script's step is gone. A body indented in the script's own
+## character keeps its depth (two tabs stay two tabs); one in the other character is converted,
+## so a four-space paste into a tab script never mixes the two.
+static func adopt_indentation(blocks: Array[BetterDotBlocksNode], indentation_unit: String) -> void:
+	var pasted_unit: String = detect_indentation_unit(blocks)
+	_adopt_indentation_recursive(blocks, indentation_unit, pasted_unit)
+
+
+static func _adopt_indentation_recursive(
+	blocks: Array[BetterDotBlocksNode],
+	indentation_unit: String,
+	pasted_unit: String
+) -> void:
 	for block_node: BetterDotBlocksNode in blocks:
-		block_node.structure.body_indentation = ""
-		block_node.structure.source_indentation = ""
-		block_node.structure.source_depth = -1
-		forget_source_whitespace(block_node.structure.child_blocks)
+		var structure: BetterDotBlocksNode.BlockNodeStructure = block_node.structure
+		structure.body_indentation = _convert_body_step(structure.body_indentation, indentation_unit, pasted_unit) if structure.has_indent_body else ""
+		# A comment's column never changes what Godot parses, so it keeps the column it was copied
+		# with (still used only when it lands back at the same depth).
+		if not COMMENT_TEMPLATE_IDS.has(block_node.identity.template_id):
+			structure.source_indentation = ""
+			structure.source_depth = -1
+		_adopt_indentation_recursive(structure.child_blocks, indentation_unit, pasted_unit)
+
+
+static func _convert_body_step(body_step: String, indentation_unit: String, pasted_unit: String) -> String:
+	if body_step.is_empty():
+		return indentation_unit
+	if body_step == indentation_unit.left(1).repeat(body_step.length()):
+		return body_step
+	var level_count: int = maxi(1, body_step.length() / maxi(1, pasted_unit.length()))
+	return indentation_unit.repeat(level_count)
 
 
 func _append_block_sequence(

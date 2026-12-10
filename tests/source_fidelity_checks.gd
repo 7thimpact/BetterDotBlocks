@@ -36,6 +36,50 @@ func run_checks(assert_true: Callable, assert_equals: Callable) -> void:
 	_verify_new_block_kinds()
 	_verify_multi_line_code_area()
 	_verify_moves_keep_closing_newline()
+	_verify_cut_and_paste_keeps_every_script_whole()
+	_verify_unit_ignores_over_indented_bodies()
+
+
+## Cutting each top-level block and pasting it back where it was leaves the script untouched,
+## even a space-indented one whose only function is the block being moved.
+func _verify_cut_and_paste_keeps_every_script_whole() -> void:
+	var sources: PackedStringArray = [
+		"extends Node\n\n\nfunc _input(event):\n    if event is InputEventKey:\n        # Move\n        print(event)\n",
+		ROUND_TRIP_SOURCES_BY_NAME["over-indented body"],
+		ROUND_TRIP_SOURCES_BY_NAME["column-0 comment inside a function"],
+		"var a = 1\n\nfunc step() -> void:\n\tvar delta := 0.1\n\n \t# Apply gravity.\n\tdelta += 1.0\n",
+	]
+	for source: String in sources:
+		_assert_equals.call(_cut_and_paste_every_root_block(source), source, "Cut and paste in place keeps the script exact")
+
+
+func _cut_and_paste_every_root_block(source: String) -> String:
+	var workspace: BetterDotBlocksWorkspaceState = BetterDotBlocksWorkspaceState.new()
+	workspace.reset_document_blocks(_parse(source), _adapter.get_last_highest_node_id())
+	var transfer: BetterDotBlocksBlockClipboardTransfer = BetterDotBlocksBlockClipboardTransfer.new()
+	var root_blocks: Array[BetterDotBlocksNode] = workspace.document.root_blocks
+	for root_index: int in range(1, root_blocks.size()):
+		if root_blocks[root_index].structure.is_blank_line:
+			continue
+		workspace.document.selected_node_id = root_blocks[root_index].identity.node_id
+		var copied_source: String = transfer.copy_selection_as_source(workspace)
+		BetterDotBlocksTreeEditor.new().delete_node_by_id(workspace, root_blocks[root_index].identity.node_id)
+		workspace.document.selected_node_id = root_blocks[root_index - 1].identity.node_id
+		transfer.paste_source(workspace, copied_source, _catalog)
+	return _adapter.serialize_blocks_into_source(root_blocks)
+
+
+## A few over-indented bodies do not make new code indent twice as deep, and a four-space paste
+## into a tab script becomes tabs.
+func _verify_unit_ignores_over_indented_bodies() -> void:
+	var source: String = "func a() -> void:\n\t\tpass\n\n\nfunc b() -> void:\n\t\tpass\n\n\nfunc c() -> void:\n\tif true:\n\t\tpass\n"
+	var workspace: BetterDotBlocksWorkspaceState = BetterDotBlocksWorkspaceState.new()
+	workspace.reset_document_blocks(_parse(source), _adapter.get_last_highest_node_id())
+	_assert_equals.call(workspace.document.indentation_unit, "\t", "The indentation step is the one every body is a multiple of")
+	workspace.document.selected_node_id = _find_last_root_body_owner(workspace).structure.child_blocks[0].identity.node_id
+	BetterDotBlocksBlockClipboardTransfer.new().paste_source(workspace, "while true:\n    if false:\n        break\n", _catalog)
+	var written_source: String = _adapter.serialize_blocks_into_source(workspace.document.root_blocks)
+	_assert_true.call(written_source.contains("\n\twhile true:\n\t\tif false:\n\t\t\tbreak\n"), "A space-indented paste into a tab script is re-indented with tabs")
 
 
 ## Dragging a function to the bottom keeps the file ending in a newline.
@@ -118,6 +162,14 @@ func _verify_line_scan() -> void:
 	_assert_equals.call(closing_scan.bracket_delta, 1, "Brackets after the string closes count again")
 	var comment_scan: BetterDotBlocksGdscriptParser.LineScan = BetterDotBlocksGdscriptParser.scan_line("call() # (\"\"\"", "")
 	_assert_true.call(comment_scan.bracket_delta == 0 and comment_scan.open_triple_quote.is_empty(), "Quotes and brackets in a comment are ignored")
+
+
+func _find_last_root_body_owner(workspace: BetterDotBlocksWorkspaceState) -> BetterDotBlocksNode:
+	var last_owner: BetterDotBlocksNode = null
+	for root_block: BetterDotBlocksNode in workspace.document.root_blocks:
+		if root_block.structure.has_indent_body:
+			last_owner = root_block
+	return last_owner
 
 
 func _round_trip(source: String) -> String:
