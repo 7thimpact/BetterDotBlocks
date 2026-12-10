@@ -19,6 +19,7 @@ const ROUND_TRIP_SOURCES_BY_NAME: Dictionary = {
 	"names in other scripts": "var größe := 1\nfunc 移動() -> void:\n\tgröße += 1\n",
 	"trailing comment at the end of a body": "func a() -> void:\n\tif true:\n\t\tpass\n\t\t# old code\n\tprint(1)\n",
 	"comments inside a statement": "const COLORS: Array[Color] = [\n\tColor.WHITE, # Player one's color.\n\tColor(\"ff8f02\"),\n] # One per player.\nfunc a() -> void:\n\ttext +=\" - pose\\n\"\n\ttotal = (\n\t\t\tfirst\n\t\t\t# Half \"mix\" offset.\n\t\t\t- second\n\t)\n",
+	"annotations and lambdas": "@rpc(\"any_peer\") func hit(amount: int) -> void:\n\tvar on_done = func():\n\t\tprint(amount)\n\ton_done.call()\n\n\n@rpc func sync():\n\tpass\n",
 	"one-line compound statements": "func a() -> void: pass\nstatic func b() -> int: return 1\nfunc c(value := Vector2(1, 2)): print(value)\nstatic func d(): pass\nfunc e() -> void:\n\twhile is_running: step()\n\tfor item: int in items: print(item)\n\tif x > 2: print(3)\n\telif x > 1: print(2)\n\telse: print(1)\n",
 }
 
@@ -129,6 +130,10 @@ func _verify_new_block_kinds() -> void:
 		"$Buttons/Button_Screen1.hide()": "chained_call_statement",
 		"print(1)   ": BetterDotBlocksPaletteCatalog.TEMPLATE_PRINT,
 		"var größe := 1": "declare_inferred_variable",
+		"x **= 2": "compound_assign_other",
+		"flags &= ~MASK": "compound_assign_other",
+		"bits <<= 1": "compound_assign_other",
+		"@abstract class_name Shape": BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATED_DECLARATION,
 		"名前 = \"x\"": "assign_variable",
 		"func a() -> void: pass": BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_FUNC_TYPED,
 		"func c(value := Vector2(1, 2)): print(value)": BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_FUNC,
@@ -150,6 +155,19 @@ func _verify_new_block_kinds() -> void:
 	_assert_equals.call(annotated_blocks[0].identity.template_id, BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATED_PROPERTY, "An @export property with set/get bodies is one block")
 	_verify_one_line_compound_rules()
 	_verify_comments_inside_statements()
+	_verify_annotations_and_lambdas()
+
+
+## `@rpc func` is a function block, and a lambda with a body is not mistaken for a property whose
+## accessors would refuse ordinary statements.
+func _verify_annotations_and_lambdas() -> void:
+	var root_blocks: Array[BetterDotBlocksNode] = _parse(ROUND_TRIP_SOURCES_BY_NAME["annotations and lambdas"])
+	_assert_equals.call(root_blocks[0].identity.template_id, BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATED_FUNC_TYPED, "@rpc(...) func with a return type is an annotated function block")
+	_assert_equals.call(root_blocks[3].identity.template_id, BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATED_FUNC, "@rpc func is an annotated function block")
+	var lambda_block: BetterDotBlocksNode = root_blocks[0].structure.child_blocks[0]
+	_assert_equals.call(lambda_block.identity.template_id, BetterDotBlocksPaletteCatalog.TEMPLATE_LAMBDA_BLOCK, "var on_done = func(): with a body is a lambda block")
+	_assert_true.call(BetterDotBlocksPlacementRules.can_place([lambda_block.structure.child_blocks[0]], lambda_block, lambda_block.structure.child_blocks, 0), "A statement can go inside a lambda body")
+	_assert_true.call(not BetterDotBlocksPlacementRules.is_class_level(lambda_block), "A lambda block can stay in a function")
 
 
 ## A comment inside a multi-line statement, even with quotes in its prose, no longer turns the

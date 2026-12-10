@@ -96,6 +96,12 @@ const TEMPLATE_INLINE_FOR: String = "control_inline_for"
 const TEMPLATE_INLINE_FUNC: String = "function_inline"
 const TEMPLATE_INLINE_FUNC_TYPED: String = "function_inline_typed"
 const TEMPLATE_INLINE_STATIC_FUNC: String = "function_static_inline"
+## A line ending in a lambda header (`var on_done = func():`) whose body is the lambda's.
+const TEMPLATE_LAMBDA_BLOCK: String = "lambda_block"
+## A function or declaration with its annotation on the same line (`@rpc func sync():`).
+const TEMPLATE_ANNOTATED_FUNC_TYPED: String = "function_annotated_typed"
+const TEMPLATE_ANNOTATED_FUNC: String = "function_annotated"
+const TEMPLATE_ANNOTATED_DECLARATION: String = "annotated_declaration"
 const TEMPLATE_INLINE_STATIC_FUNC_TYPED: String = "function_static_inline_typed"
 const TEMPLATE_ANNOTATION: String = "annotation_line"
 const TEMPLATE_ANNOTATION_WITH_ARGUMENTS: String = "annotation_with_arguments"
@@ -668,6 +674,10 @@ func _register_class_structure_templates() -> void:
 		[TEMPLATE_INLINE_FUNC, ["func ", "(", "): ", ""], ["reset", "", "pass"], "func {0}({1}): {2}", false, false],
 		[TEMPLATE_INLINE_STATIC_FUNC_TYPED, ["static func ", "(", ") -> ", ": ", ""], ["create", "", "int", "return 1"], "static func {0}({1}) -> {2}: {3}", false, false],
 		[TEMPLATE_INLINE_STATIC_FUNC, ["static func ", "(", "): ", ""], ["reset_all", "", "pass"], "static func {0}({1}): {2}", false, false],
+		[TEMPLATE_ANNOTATED_FUNC_TYPED, ["", " func ", "(", ") -> ", ":"], ["@rpc(\"any_peer\")", "sync_position", "value: Vector2", "void"], "{0} func {1}({2}) -> {3}:", true, true],
+		[TEMPLATE_ANNOTATED_FUNC, ["", " func ", "(", "):"], ["@rpc", "sync_state", ""], "{0} func {1}({2}):", true, false],
+		[TEMPLATE_ANNOTATED_DECLARATION, ["", " ", ""], ["@abstract", "func area() -> float"], "{0} {1}", false, false],
+		[TEMPLATE_LAMBDA_BLOCK, ["", ":"], ["var on_done := func()"], "{0}:", true, true],
 		[TEMPLATE_ANNOTATION, ["@", ""], ["tool"], "@{0}", false, true],
 		[TEMPLATE_ANNOTATION_WITH_ARGUMENTS, ["@", "(", ")"], ["export_group", "\"Movement\""], "@{0}({1})", false, true],
 		[TEMPLATE_MATCH, ["match ", ":"], ["state"], "match {0}:", true, true],

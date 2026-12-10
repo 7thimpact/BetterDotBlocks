@@ -37,7 +37,15 @@ const COMPOUND_ASSIGNMENT_SUBTRACT: String = "-="
 const COMPOUND_ASSIGNMENT_MULTIPLY: String = "*="
 const COMPOUND_ASSIGNMENT_DIVIDE: String = "/="
 
+## Every compound assignment GDScript has, longest first so `**=` is not read as `*=`.
+const COMPOUND_ASSIGNMENT_OPERATORS_LONGEST_FIRST: Array[String] = [
+	"**=", "<<=", ">>=", "+=", "-=", "*=", "/=", "%=", "|=", "&=", "^=",
+]
+## A character before the operator that would make it part of a longer operator.
+const OPERATOR_CONTINUATION_CHARACTERS: Array[String] = ["*", "/", "<", ">", "!", "="]
 const TEMPLATE_COMPOUND_ADD_ID: String = "compound_assign_add"
+## `**=`, `%=`, `<<=`, `>>=`, `|=`, `&=` and `^=` share one block; the operator is in its label.
+const TEMPLATE_COMPOUND_OTHER_ID: String = "compound_assign_other"
 const TEMPLATE_COMPOUND_SUBTRACT_ID: String = "compound_assign_subtract"
 const TEMPLATE_COMPOUND_MULTIPLY_ID: String = "compound_assign_multiply"
 const TEMPLATE_COMPOUND_DIVIDE_ID: String = "compound_assign_divide"
@@ -428,7 +436,9 @@ func _resolve_compound_template_id(operator_symbol: String) -> String:
 		return TEMPLATE_COMPOUND_MULTIPLY_ID
 	if operator_symbol == COMPOUND_ASSIGNMENT_DIVIDE:
 		return TEMPLATE_COMPOUND_DIVIDE_ID
-	return TEMPLATE_COMPOUND_ADD_ID
+	if operator_symbol == COMPOUND_ASSIGNMENT_ADD:
+		return TEMPLATE_COMPOUND_ADD_ID
+	return TEMPLATE_COMPOUND_OTHER_ID
 
 
 func _try_classify_single_call(
@@ -640,29 +650,17 @@ func _find_top_level_compound_assignment(statement_text: String) -> OperatorMatc
 
 
 func _match_compound_operator_at(statement_text: String, character_index: int) -> String:
-	if character_index + 1 >= statement_text.length():
-		return ""
-	var candidate_pair: String = statement_text.substr(character_index, 2)
-	var is_supported_pair: bool = candidate_pair in [
-		COMPOUND_ASSIGNMENT_ADD,
-		COMPOUND_ASSIGNMENT_SUBTRACT,
-		COMPOUND_ASSIGNMENT_MULTIPLY,
-		COMPOUND_ASSIGNMENT_DIVIDE,
-	]
-	if not is_supported_pair:
-		return ""
 	var previous_character: String = statement_text[character_index - 1] if character_index > 0 else ""
-	if previous_character in ["*", "/"]:
+	if previous_character in OPERATOR_CONTINUATION_CHARACTERS:
 		return ""
-	var after_index: int = character_index + 2
-	var following_character: String = (
-		statement_text[after_index]
-		if after_index < statement_text.length()
-		else ""
-	)
-	if following_character == "=":
-		return ""
-	return candidate_pair
+	for operator_symbol: String in COMPOUND_ASSIGNMENT_OPERATORS_LONGEST_FIRST:
+		if statement_text.substr(character_index, operator_symbol.length()) != operator_symbol:
+			continue
+		var after_index: int = character_index + operator_symbol.length()
+		if after_index < statement_text.length() and statement_text[after_index] == "=":
+			return ""
+		return operator_symbol
+	return ""
 
 
 func _find_matching_top_level_call_open(statement_text: String) -> int:

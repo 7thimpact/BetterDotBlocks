@@ -27,6 +27,7 @@ const EXPRESSION_SOCKET_INDICES_BY_TEMPLATE_ID: Dictionary = {
 	BetterDotBlocksGdscriptClassifier.TEMPLATE_COMPOUND_SUBTRACT_ID: [1],
 	BetterDotBlocksGdscriptClassifier.TEMPLATE_COMPOUND_MULTIPLY_ID: [1],
 	BetterDotBlocksGdscriptClassifier.TEMPLATE_COMPOUND_DIVIDE_ID: [1],
+	BetterDotBlocksGdscriptClassifier.TEMPLATE_COMPOUND_OTHER_ID: [1],
 }
 
 const ARGUMENT_LIST_SOCKET_INDEX_BY_TEMPLATE_ID: Dictionary = {
