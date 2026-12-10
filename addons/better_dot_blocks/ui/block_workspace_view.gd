@@ -766,6 +766,14 @@ func _list_current_selection() -> Array[int]:
 
 
 ## A one-block selection is kept as the plain single selection, so only real groups show as such.
+## Selects one block and scrolls to it once the canvas has laid it out; used to land on the block
+## the text caret was in when the view switches to blocks.
+func select_and_reveal_block(node_id: int) -> void:
+	var no_group_node_ids: Array[int] = []
+	_apply_selection(node_id, no_group_node_ids)
+	_controls.canvas_panel.scroll_block_into_view.call_deferred(node_id)
+
+
 func _apply_selection(primary_node_id: int, selected_node_ids: Array[int]) -> void:
 	_workspace_state.document.selected_node_id = primary_node_id
 	var group_node_ids: Array[int] = []

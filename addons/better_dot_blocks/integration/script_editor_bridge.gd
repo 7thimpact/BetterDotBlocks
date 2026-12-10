@@ -260,10 +260,14 @@ func _enable_block_mode(is_animated_toggle: bool) -> void:
 			_capture_active_viewport_bounds(),
 			_on_freeze_transition_completed
 		)
+	var active_code_edit: CodeEdit = _resolve_active_code_edit()
+	var caret_code_edit: CodeEdit = active_code_edit if active_code_edit != null else _bound_code_edit
+	var caret_line_number: int = caret_code_edit.get_caret_line() + 1
 	_workspace_state.mode.is_block_view = true
 	_update_swap_button_appearance()
 	reload_blocks_from_active_script()
 	_apply_panel_visibility(true)
+	_select_block_at_line(caret_line_number)
 
 
 func _disable_block_mode(is_animated_toggle: bool) -> void:
@@ -278,12 +282,44 @@ func _disable_block_mode(is_animated_toggle: bool) -> void:
 		)
 	if _has_unsynced_block_changes():
 		flush_blocks_to_code_edit()
+	_place_caret_at_selected_block()
 
 	_workspace_state.mode.is_block_view = false
 	_update_swap_button_appearance()
 	_apply_panel_visibility(false)
 	if animator == null or not animator.is_transition_running():
 		_focus_bound_code_edit()
+
+
+## Switching views keeps the user's place: the text caret lands on the selected block's first
+## line, and the block the caret was in is selected when the blocks come back.
+func _place_caret_at_selected_block() -> void:
+	var selected_node_id: int = _workspace_state.document.selected_node_id
+	if selected_node_id == BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID or not is_instance_valid(_bound_code_edit):
+		return
+	_record_block_line_numbers()
+	var line_number: int = BetterDotBlocksBlockLineLocator.find_line_of_node(_workspace_state.document.root_blocks, selected_node_id)
+	if line_number == BetterDotBlocksBlockLineLocator.NO_LINE_NUMBER or line_number > _bound_code_edit.get_line_count():
+		return
+	var line_index: int = line_number - 1
+	_bound_code_edit.set_caret_line(line_index)
+	_bound_code_edit.set_caret_column(_bound_code_edit.get_first_non_whitespace_column(line_index))
+	_bound_code_edit.center_viewport_to_caret()
+
+
+func _select_block_at_line(line_number: int) -> void:
+	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
+	if not is_instance_valid(workspace_view):
+		return
+	_record_block_line_numbers()
+	var node_id: int = BetterDotBlocksBlockLineLocator.find_node_id_at_line(_workspace_state.document.root_blocks, line_number)
+	if node_id != BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID:
+		workspace_view.select_and_reveal_block(node_id)
+
+
+## Writing the blocks out records the line each one starts on.
+func _record_block_line_numbers() -> void:
+	_gdscript_adapter.serialize_blocks_into_source(_workspace_state.document.root_blocks)
 
 
 func _resolve_playable_animator(is_animated_toggle: bool) -> BetterDotBlocksTransitionAnimator:

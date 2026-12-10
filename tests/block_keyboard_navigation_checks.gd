@@ -25,6 +25,7 @@ func run_checks(assert_true: Callable, assert_equals: Callable) -> void:
 	_verify_alt_arrows_carry_branch_chains()
 	_verify_alt_arrows_swap_functions_keeping_spacing()
 	_verify_refused_moves_leave_the_script_alone()
+	_verify_view_switches_keep_the_line()
 
 
 func _verify_arrows_follow_reading_order() -> void:
@@ -92,6 +93,22 @@ func _verify_refused_moves_leave_the_script_alone() -> void:
 	_assert_true.call(_navigator.move_block_among_siblings(workspace, else_id, UP), "An else may move above a comment between it and its if")
 	_assert_true.call(not _navigator.move_block_among_siblings(workspace, else_id, UP), "An else cannot move above its if")
 	_assert_true.call(_compiles(_write(workspace)), "The script still compiles after refused moves")
+
+
+## The caret's line picks the block it sits in when blocks come back, and a selected block's line
+## is where the caret lands in the text view.
+func _verify_view_switches_keep_the_line() -> void:
+	var workspace: BetterDotBlocksWorkspaceState = _load(BRANCH_SOURCE)
+	var root_blocks: Array[BetterDotBlocksNode] = workspace.document.root_blocks
+	_write(workspace)
+	var expected_lines_by_text: Dictionary = {1: "func a() -> void:", 3: "print(1)", 4: "print(1)", 5: "# fallback", 7: "print(2)", 11: "func b() -> void:", 12: "pass"}
+	for line_number: int in expected_lines_by_text:
+		var node_id: int = BetterDotBlocksBlockLineLocator.find_node_id_at_line(root_blocks, line_number)
+		var found_node: BetterDotBlocksNode = BetterDotBlocksTreeEditor.new().find_node_by_id(root_blocks, node_id)
+		var found_text: String = "" if found_node == null else BetterDotBlocksGdscriptSerializer.format_block_code(found_node)
+		_assert_equals.call(found_text, expected_lines_by_text[line_number], "The caret on line %d sits in its block" % line_number)
+	var else_node: BetterDotBlocksNode = _child(workspace, 0, 3)
+	_assert_equals.call(BetterDotBlocksBlockLineLocator.find_line_of_node(root_blocks, else_node.identity.node_id), 6, "A selected block's line is where the caret lands")
 
 
 func _load(source: String) -> BetterDotBlocksWorkspaceState:
