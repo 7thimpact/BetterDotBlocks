@@ -2,8 +2,8 @@
 class_name BetterDotBlocksStructureClassifier
 extends RefCounted
 ## Recognizes script-structure lines (signals, enums, annotations, doc comments, inner classes,
-## static functions, match, properties with set/get) so they become real blocks instead of raw
-## code. Each rule's captures fill the template's sockets in order; a rule only matches text its
+## static functions, match, properties with set/get, one-line `if`/`elif`/`else`/`while`/`for`/
+## `func` statements) so they become real blocks instead of raw code. Each rule's captures fill the template's sockets in order; a rule only matches text its
 ## template writes back identically, so parsing then saving never changes the script.
 
 const BODY_REQUIRED: int = 1
@@ -32,6 +32,13 @@ func _init() -> void:
 	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_BREAKPOINT, "^breakpoint$", BODY_FORBIDDEN)
 	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_IF, "^if (.+?): (.+)$", BODY_FORBIDDEN)
 	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_ELSE, "^else: (.+)$", BODY_FORBIDDEN)
+	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_ELIF, "^elif (.+?): (.+)$", BODY_FORBIDDEN)
+	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_WHILE, "^while (.+?): (.+)$", BODY_FORBIDDEN)
+	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_FOR, "^for (.+?) in (.+?): (.+)$", BODY_FORBIDDEN)
+	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_FUNC_TYPED, "^func " + IDENTIFIER + "\\((.*?)\\) -> (.+?): (.+)$", BODY_FORBIDDEN)
+	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_FUNC, "^func " + IDENTIFIER + "\\((.*?)\\): (.+)$", BODY_FORBIDDEN)
+	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_STATIC_FUNC_TYPED, "^static func " + IDENTIFIER + "\\((.*?)\\) -> (.+?): (.+)$", BODY_FORBIDDEN)
+	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_STATIC_FUNC, "^static func " + IDENTIFIER + "\\((.*?)\\): (.+)$", BODY_FORBIDDEN)
 	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATION, "^@" + IDENTIFIER + "$", BODY_FORBIDDEN)
 	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATION_WITH_ARGUMENTS, "^@" + IDENTIFIER + "\\((.*)\\)$", BODY_FORBIDDEN)
 	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_MATCH, "^match (.+):$", BODY_REQUIRED)

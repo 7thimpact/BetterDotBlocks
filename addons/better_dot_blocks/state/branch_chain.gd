@@ -6,13 +6,27 @@ extends RefCounted
 ## moved, copied or deleted, and nothing is dropped between two branches (Godot rejects an `else`
 ## that no longer follows its `if`).
 
+## One-line forms (`if ready: go()`, `elif x: y()`, `else: z()`) chain exactly like block forms,
+## and Godot accepts any mix of the two within one chain.
+const STARTING_TEMPLATE_IDS: PackedStringArray = [
+	BetterDotBlocksPaletteCatalog.TEMPLATE_IF,
+	BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_IF,
+]
 const OPENING_TEMPLATE_IDS: PackedStringArray = [
 	BetterDotBlocksPaletteCatalog.TEMPLATE_IF,
 	BetterDotBlocksPaletteCatalog.TEMPLATE_ELIF,
+	BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_IF,
+	BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_ELIF,
 ]
 const CONTINUATION_TEMPLATE_IDS: PackedStringArray = [
 	BetterDotBlocksPaletteCatalog.TEMPLATE_ELIF,
 	BetterDotBlocksPaletteCatalog.TEMPLATE_ELSE,
+	BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_ELIF,
+	BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_ELSE,
+]
+const CLOSING_TEMPLATE_IDS: PackedStringArray = [
+	BetterDotBlocksPaletteCatalog.TEMPLATE_ELSE,
+	BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_ELSE,
 ]
 const COMMENT_TEMPLATE_IDS: PackedStringArray = [
 	BetterDotBlocksPaletteCatalog.TEMPLATE_COMMENT,
@@ -24,6 +38,11 @@ static func is_continuation(block_node: BetterDotBlocksNode) -> bool:
 	return CONTINUATION_TEMPLATE_IDS.has(block_node.identity.template_id)
 
 
+## An `else` (block or one-line) ends its chain: nothing may continue it.
+static func is_closing(block_node: BetterDotBlocksNode) -> bool:
+	return CLOSING_TEMPLATE_IDS.has(block_node.identity.template_id)
+
+
 ## Blank lines and comments may sit between branches without ending the chain.
 static func is_filler(block_node: BetterDotBlocksNode) -> bool:
 	return block_node.structure.is_blank_line or COMMENT_TEMPLATE_IDS.has(block_node.identity.template_id)
@@ -32,14 +51,14 @@ static func is_filler(block_node: BetterDotBlocksNode) -> bool:
 ## The index of the chain's last branch for the `if` at opening_index; opening_index itself when
 ## nothing continues it.
 static func find_chain_end(block_list: Array[BetterDotBlocksNode], opening_index: int) -> int:
-	if block_list[opening_index].identity.template_id != BetterDotBlocksPaletteCatalog.TEMPLATE_IF:
+	if not STARTING_TEMPLATE_IDS.has(block_list[opening_index].identity.template_id):
 		return opening_index
 	var chain_end_index: int = opening_index
 	for list_index: int in range(opening_index + 1, block_list.size()):
 		var candidate: BetterDotBlocksNode = block_list[list_index]
 		if is_continuation(candidate):
 			chain_end_index = list_index
-			if candidate.identity.template_id == BetterDotBlocksPaletteCatalog.TEMPLATE_ELSE:
+			if is_closing(candidate):
 				break
 		elif not is_filler(candidate):
 			break

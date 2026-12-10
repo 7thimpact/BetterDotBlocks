@@ -17,6 +17,7 @@ const ROUND_TRIP_SOURCES_BY_NAME: Dictionary = {
 	"trailing spaces": "func a() -> void:   \n\tpass  \n\tprint(1) \t# note\n",
 	"names in other scripts": "var größe := 1\nfunc 移動() -> void:\n\tgröße += 1\n",
 	"trailing comment at the end of a body": "func a() -> void:\n\tif true:\n\t\tpass\n\t\t# old code\n\tprint(1)\n",
+	"one-line compound statements": "func a() -> void: pass\nstatic func b() -> int: return 1\nfunc c(value := Vector2(1, 2)): print(value)\nstatic func d(): pass\nfunc e() -> void:\n\twhile is_running: step()\n\tfor item: int in items: print(item)\n\tif x > 2: print(3)\n\telif x > 1: print(2)\n\telse: print(1)\n",
 }
 
 var _assert_true: Callable
@@ -127,12 +128,32 @@ func _verify_new_block_kinds() -> void:
 		"print(1)   ": BetterDotBlocksPaletteCatalog.TEMPLATE_PRINT,
 		"var größe := 1": "declare_inferred_variable",
 		"名前 = \"x\"": "assign_variable",
+		"func a() -> void: pass": BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_FUNC_TYPED,
+		"func c(value := Vector2(1, 2)): print(value)": BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_FUNC,
+		"static func b() -> int: return 1": BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_STATIC_FUNC_TYPED,
+		"static func d(): pass": BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_STATIC_FUNC,
+		"while is_running: step()": BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_WHILE,
+		"for item in items: print(item)": BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_FOR,
+		"elif x > 1: print(2)": BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_ELIF,
 	}
 	for line_text: String in expected_template_ids_by_line:
 		var root_blocks: Array[BetterDotBlocksNode] = _parse(line_text + "\n")
 		_assert_equals.call(root_blocks[0].identity.template_id, expected_template_ids_by_line[line_text], "Parses into a real block: " + line_text)
 	var annotated_blocks: Array[BetterDotBlocksNode] = _parse(ROUND_TRIP_SOURCES_BY_NAME["annotated property with accessors"])
 	_assert_equals.call(annotated_blocks[0].identity.template_id, BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATED_PROPERTY, "An @export property with set/get bodies is one block")
+	_verify_one_line_compound_rules()
+
+
+## One-line branches chain like block branches, and a one-line function stays a class member.
+func _verify_one_line_compound_rules() -> void:
+	var root_blocks: Array[BetterDotBlocksNode] = _parse(ROUND_TRIP_SOURCES_BY_NAME["one-line compound statements"])
+	_assert_true.call(BetterDotBlocksPlacementRules.is_class_level(root_blocks[0]), "A one-line function is a class-level block")
+	var function_body: Array[BetterDotBlocksNode] = root_blocks[4].structure.child_blocks
+	_assert_equals.call(BetterDotBlocksBranchChain.find_chain_end(function_body, 2), 4, "A one-line if carries its one-line elif and else")
+	var branch_condition: BetterDotBlocksSocketData = function_body[3].content.sockets[0]
+	_assert_true.call(branch_condition.has_nested_block(), "A one-line elif condition becomes a nested block")
+	var lone_else: Array[BetterDotBlocksNode] = [function_body[4]]
+	_assert_true.call(not BetterDotBlocksPlacementRules.can_place(lone_else, root_blocks[4], [function_body[0]], 1), "A one-line else cannot follow a loop")
 
 
 func _verify_column_zero_comment_keeps_function_whole() -> void:
