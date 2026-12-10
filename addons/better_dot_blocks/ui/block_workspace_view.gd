@@ -33,6 +33,7 @@ var _controls: WorkspaceChildControls = WorkspaceChildControls.new()
 var _tree_editor: BetterDotBlocksTreeEditor = BetterDotBlocksTreeEditor.new()
 var _clipboard_transfer: BetterDotBlocksBlockClipboardTransfer = BetterDotBlocksBlockClipboardTransfer.new()
 var _group_mover: BetterDotBlocksBlockGroupMover = BetterDotBlocksBlockGroupMover.new()
+var _keyboard_navigator: BetterDotBlocksBlockKeyboardNavigator = BetterDotBlocksBlockKeyboardNavigator.new()
 ## Nullable until initialize_workspace binds the plugin's shared workspace state and catalog.
 var _workspace_state: BetterDotBlocksWorkspaceState = null
 var _palette_catalog: BetterDotBlocksPaletteCatalog = null
@@ -81,7 +82,77 @@ func _handle_workspace_shortcut(key_event: InputEventKey) -> bool:
 		return true
 	if _is_delete_key(key_event):
 		return _delete_selected_block()
+	if _handle_navigation_shortcut(key_event):
+		return true
 	return _handle_clipboard_shortcut(key_event)
+
+
+## Arrows walk the blocks, Alt+arrows move the selected one, Enter or F2 starts typing in its first
+## socket and Escape drops the selection, so blocks can be edited without reaching for the mouse.
+func _handle_navigation_shortcut(key_event: InputEventKey) -> bool:
+	if key_event.is_command_or_control_pressed() or key_event.shift_pressed:
+		return false
+	match key_event.keycode:
+		KEY_UP:
+			return _handle_vertical_arrow(key_event, BetterDotBlocksBlockKeyboardNavigator.DIRECTION_UP)
+		KEY_DOWN:
+			return _handle_vertical_arrow(key_event, BetterDotBlocksBlockKeyboardNavigator.DIRECTION_DOWN)
+		KEY_ENTER, KEY_KP_ENTER, KEY_F2:
+			return not key_event.echo and _focus_selected_block_socket()
+		KEY_ESCAPE:
+			return not key_event.echo and _clear_block_selection()
+	return false
+
+
+func _handle_vertical_arrow(key_event: InputEventKey, direction: int) -> bool:
+	if key_event.alt_pressed:
+		return _move_selected_block(direction)
+	return _select_neighbour_block(direction)
+
+
+## Holding the arrow at the first or last block still counts as handled, so the canvas does not
+## scroll away from the selection.
+func _select_neighbour_block(direction: int) -> bool:
+	var selected_node_id: int = _workspace_state.document.selected_node_id
+	if selected_node_id == BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID:
+		return false
+	var neighbour_node_id: int = _keyboard_navigator.find_neighbour_block_id(_workspace_state, selected_node_id, direction)
+	if neighbour_node_id == BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID:
+		return true
+	var no_group_node_ids: Array[int] = []
+	_apply_selection(neighbour_node_id, no_group_node_ids)
+	_controls.canvas_panel.scroll_block_into_view(neighbour_node_id)
+	return true
+
+
+## Only a single selection moves: a group has no one sibling to swap with.
+func _move_selected_block(direction: int) -> bool:
+	var selected_node_id: int = _workspace_state.document.selected_node_id
+	if selected_node_id == BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID:
+		return false
+	if _workspace_state.document.selected_node_ids.size() > 1:
+		return false
+	if _keyboard_navigator.move_block_among_siblings(_workspace_state, selected_node_id, direction):
+		_commit_block_change()
+		# The canvas lays out the rebuilt blocks at the end of the frame, so scroll after that.
+		_controls.canvas_panel.scroll_block_into_view.call_deferred(selected_node_id)
+	return true
+
+
+func _focus_selected_block_socket() -> bool:
+	var selected_node_id: int = _workspace_state.document.selected_node_id
+	if selected_node_id == BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID:
+		return false
+	var block_widget: BetterDotBlocksBlockWidget = _controls.canvas_panel.find_block_widget(selected_node_id)
+	return block_widget != null and block_widget.focus_first_socket_field()
+
+
+func _clear_block_selection() -> bool:
+	if _list_current_selection().is_empty():
+		return false
+	var no_node_ids: Array[int] = []
+	_apply_selection(BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID, no_node_ids)
+	return true
 
 
 ## Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+D (Cmd on macOS) copy, cut, paste and duplicate line blocks as

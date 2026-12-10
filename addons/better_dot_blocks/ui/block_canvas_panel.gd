@@ -718,6 +718,25 @@ func get_root_block_widgets() -> Array[BetterDotBlocksBlockWidget]:
 	return _layout.root_widgets
 
 
+## Nullable: the widget drawing node_id anywhere on the canvas.
+func find_block_widget(node_id: int) -> BetterDotBlocksBlockWidget:
+	for root_widget: BetterDotBlocksBlockWidget in _layout.root_widgets:
+		if not is_instance_valid(root_widget):
+			continue
+		var found_widget: BetterDotBlocksBlockWidget = root_widget.find_widget_for_node_id(node_id)
+		if found_widget != null:
+			return found_widget
+	return null
+
+
+## Keyboard navigation can step past the visible area, so the newly selected block is scrolled in.
+func scroll_block_into_view(node_id: int) -> void:
+	var block_widget: BetterDotBlocksBlockWidget = find_block_widget(node_id)
+	if _layout.scroll_area == null or block_widget == null:
+		return
+	_layout.scroll_area.ensure_control_visible(block_widget)
+
+
 func collect_visible_transition_snapshots(maximum_snapshot_count: int) -> Array[Dictionary]:
 	var snapshots: Array[Dictionary] = []
 	if _layout.scroll_area == null:
