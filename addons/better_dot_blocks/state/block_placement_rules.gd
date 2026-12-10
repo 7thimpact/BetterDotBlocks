@@ -17,15 +17,11 @@ const REQUIRED_PARENT_IDS_BY_TEMPLATE_ID: Dictionary = {
 	],
 }
 const RAW_LINE_TEMPLATE_ID: String = "raw_gdscript_line"
-const FUNCTION_TEMPLATE_PREFIX: String = "function_"
-## Declarations that belong to a class: the script's top level or an inner class body.
-const CLASS_LEVEL_TEMPLATE_IDS: PackedStringArray = [
-	BetterDotBlocksPaletteCatalog.TEMPLATE_EXTENDS,
-	BetterDotBlocksPaletteCatalog.TEMPLATE_CLASS_NAME,
-	BetterDotBlocksPaletteCatalog.TEMPLATE_SIGNAL,
-	BetterDotBlocksPaletteCatalog.TEMPLATE_SIGNAL_WITH_PARAMETERS,
-	BetterDotBlocksPaletteCatalog.TEMPLATE_CLASS,
-	BetterDotBlocksPaletteCatalog.TEMPLATE_CLASS_EXTENDS,
+## Lines that only a class may hold (the script's top level or an inner class body): functions,
+## signals, enums, classes, properties with accessors and class-only annotations, whichever block
+## wrote them (a palette block, a preset's event hat or a raw line).
+const CLASS_LEVEL_LINE_PATTERN: String = "^(?:(?:static\\s+)?func\\s|signal\\s|enum[\\s{]|class\\s|class_name\\s|extends\\s|@(?:export\\w*|onready|tool|icon|rpc|static_unload|abstract)\\b|var\\s[^=]*(?:=[^:]*)?:\\s*(?:set|get)\\b)"
+const ACCESSOR_HOLDER_TEMPLATE_IDS: PackedStringArray = [
 	BetterDotBlocksPaletteCatalog.TEMPLATE_PROPERTY,
 	BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATED_PROPERTY,
 ]
@@ -67,16 +63,38 @@ static func can_place(
 
 static func _fits_parent(moved_node: BetterDotBlocksNode, parent_template_id: String) -> bool:
 	var template_id: String = moved_node.identity.template_id
-	# Raw lines may be anything, including a branch or accessor the editor could not recognize.
-	if BetterDotBlocksBranchChain.is_filler(moved_node) or template_id == RAW_LINE_TEMPLATE_ID:
+	if BetterDotBlocksBranchChain.is_filler(moved_node):
 		return true
-	if CLASS_LEVEL_TEMPLATE_IDS.has(template_id) or template_id.begins_with(FUNCTION_TEMPLATE_PREFIX):
+	if is_class_level(moved_node):
 		return CLASS_BODY_PARENT_IDS.has(parent_template_id)
+	# Raw lines may be anything, including a branch or accessor the editor could not recognize.
+	if template_id == RAW_LINE_TEMPLATE_ID:
+		return true
 	if REQUIRED_PARENT_IDS_BY_TEMPLATE_ID.has(template_id):
 		return (REQUIRED_PARENT_IDS_BY_TEMPLATE_ID[template_id] as Array).has(parent_template_id)
 	if ALLOWED_CHILD_IDS_BY_PARENT_ID.has(parent_template_id):
 		return (ALLOWED_CHILD_IDS_BY_PARENT_ID[parent_template_id] as Array).has(template_id)
 	return true
+
+
+static func is_class_level(block_node: BetterDotBlocksNode) -> bool:
+	if ACCESSOR_HOLDER_TEMPLATE_IDS.has(block_node.identity.template_id):
+		return true
+	var first_line: String = BetterDotBlocksGdscriptSerializer.format_block_code(block_node).get_slice("\n", 0)
+	return _get_class_level_line_regex().search(first_line) != null
+
+
+static func is_class_body(parent_node: BetterDotBlocksNode) -> bool:
+	return CLASS_BODY_PARENT_IDS.has("" if parent_node == null else parent_node.identity.template_id)
+
+
+static var _class_level_line_regex: RegEx = null
+
+
+static func _get_class_level_line_regex() -> RegEx:
+	if _class_level_line_regex == null:
+		_class_level_line_regex = RegEx.create_from_string(CLASS_LEVEL_LINE_PATTERN)
+	return _class_level_line_regex
 
 
 ## An `elif` or `else` must follow an `if` or `elif`, and an `else` must end its chain.

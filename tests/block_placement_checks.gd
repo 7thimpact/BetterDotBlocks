@@ -19,6 +19,7 @@ func run_checks(assert_true: Callable, assert_equals: Callable) -> void:
 	_verify_nothing_lands_between_branches()
 	_verify_out_of_context_moves_are_refused()
 	_verify_emptied_bodies_still_parse()
+	_verify_class_level_drops_leave_the_function()
 
 
 func _verify_deleting_if_takes_its_branches() -> void:
@@ -75,6 +76,35 @@ func _verify_emptied_bodies_still_parse() -> void:
 	workspace = _load("var hp: int = 0:\n\tset(value):\n\t\thp = value\n")
 	_tree_editor.delete_node_by_id(workspace, _child(workspace, 0, 0).identity.node_id)
 	_assert_equals.call(_write(workspace), "var hp: int = 0\n", "A property without accessors loses its colon")
+
+
+func _verify_class_level_drops_leave_the_function() -> void:
+	var source: String = "extends Node\n\n\nfunc _ready() -> void:\n\tprint(1)\n\n\nfunc _process(_delta: float) -> void:\n\tpass\n"
+	var workspace: BetterDotBlocksWorkspaceState = _load(source)
+	var ready_id: int = _root(workspace, "function_ready", 0).identity.node_id
+	var signal_template: BetterDotBlocksTemplate = _catalog.find_template_by_id(BetterDotBlocksPaletteCatalog.TEMPLATE_SIGNAL)
+	_tree_editor.insert_template_at_position(workspace, signal_template, ready_id, 0, _catalog, false)
+	_assert_true.call(_write(workspace).begins_with("extends Node\n\n\nfunc _ready() -> void:\n\tprint(1)\n\n\nsignal "), "A signal dropped inside a function goes to the top level below it")
+	workspace = _load(source)
+	var flag_template: BetterDotBlocksTemplate = _find_preset_writing("func _ready()")
+	_assert_true.call(flag_template != null, "A preset event hat writes func _ready()")
+	if flag_template == null:
+		return
+	_tree_editor.insert_template_at_position(workspace, flag_template, _root(workspace, "function_typed", 0).identity.node_id, 0, _catalog, false)
+	_assert_equals.call(_write(workspace).count("func _ready()"), 1, "An event hat for a function the script has joins it instead of repeating it")
+	_assert_true.call(_compiles(_write(workspace).trim_prefix("extends Node\n")), "The script still compiles")
+	var match_workspace: BetterDotBlocksWorkspaceState = _load("func a(state: int) -> void:\n\tpass\n")
+	var match_template: BetterDotBlocksTemplate = _catalog.find_template_by_id(BetterDotBlocksPaletteCatalog.TEMPLATE_MATCH)
+	_tree_editor.insert_template_at_position(match_workspace, match_template, _root(match_workspace, "function_typed", 0).identity.node_id, 0, _catalog, false)
+	_assert_true.call(_write(match_workspace).contains("\tmatch state:\n\t\t_:\n\t\t\tpass\n"), "An empty match holds a catch-all branch, not a bare pass")
+
+
+func _find_preset_writing(code_prefix: String) -> BetterDotBlocksTemplate:
+	for template_id: String in _catalog.templates_by_id:
+		var template: BetterDotBlocksTemplate = _catalog.templates_by_id[template_id]
+		if template_id.begins_with("yaml_") and template.format.code_pattern.begins_with(code_prefix):
+			return template
+	return null
 
 
 func _load(source: String) -> BetterDotBlocksWorkspaceState:

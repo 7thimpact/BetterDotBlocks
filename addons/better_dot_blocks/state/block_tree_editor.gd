@@ -4,6 +4,7 @@ extends RefCounted
 ## Mutates BetterDotBlocksNode trees for drag-and-drop relocation, nesting, socket drops, and YAML expansion.
 
 const APPEND_AT_END_INDEX: int = -1
+const FUNCTION_NAME_PATTERN: String = "^(?:static\\s+)?func\\s+(\\w+)"
 const STATEMENT_KEYWORD_PATTERN: String = (
 	"^(var|const|return|pass|break|continue|extends|class_name|signal|enum|func|static|class"
 	+ "|if|elif|else|for|while|match)\\b"
@@ -71,26 +72,118 @@ func insert_template_at_position(
 		workspace.document.root_blocks,
 		effective_container_id
 	)
-	_remove_single_placeholder_pass(target_list, effective_container_id)
-
 	var nodes_to_insert: Array[BetterDotBlocksNode] = _materialize_template_nodes(
 		workspace,
 		template,
 		palette_catalog
 	)
-	var first_inserted_node: BetterDotBlocksNode = null if nodes_to_insert.is_empty() else nodes_to_insert[0]
-	var effective_index: int = settle_insertion_index(workspace, target_list, insertion_index, first_inserted_node)
-	_splice_nodes_into_list(target_list, nodes_to_insert, effective_index)
+	if nodes_to_insert.is_empty():
+		return nodes_to_insert
+	var existing_function: BetterDotBlocksNode = _find_same_named_function(workspace, nodes_to_insert[0], effective_container_id)
+	if existing_function != null:
+		_merge_into_existing_function(existing_function, nodes_to_insert[0])
+		nodes_to_insert.clear()
+		nodes_to_insert.append(existing_function)
+	else:
+		_place_inserted_nodes(workspace, target_list, nodes_to_insert, effective_container_id, insertion_index)
 	workspace.mode.has_unsynced_block_changes = true
-	if not nodes_to_insert.is_empty():
-		var primary_node: BetterDotBlocksNode = nodes_to_insert[0]
-		workspace.document.selected_node_id = primary_node.identity.node_id
+	workspace.document.selected_node_id = nodes_to_insert[0].identity.node_id
 	return nodes_to_insert
 
 
-## A script's last blank line is its closing newline. Blocks dropped or pasted at the very end of
-## the script go above it, so the file keeps ending in a newline (Godot 4.3 cannot parse a lambda
-## on a last line without one). APPEND_AT_END_INDEX and indices past the end count as the end.
+## A class can declare a function once, so an event hat such as "when green flag clicked" dropped
+## into a script that already has `_ready` adds its blocks to that `_ready` instead of a second one.
+func _find_same_named_function(
+	workspace: BetterDotBlocksWorkspaceState,
+	new_node: BetterDotBlocksNode,
+	container_node_id: int
+) -> BetterDotBlocksNode:
+	var function_name: String = _read_function_name(new_node)
+	if function_name.is_empty():
+		return null
+	var class_body: Array[BetterDotBlocksNode] = workspace.document.root_blocks
+	var container_node: BetterDotBlocksNode = find_node_by_id(workspace.document.root_blocks, container_node_id)
+	if container_node != null and BetterDotBlocksPlacementRules.is_class_body(container_node):
+		class_body = container_node.structure.child_blocks
+	for class_member: BetterDotBlocksNode in class_body:
+		if class_member.structure.has_indent_body and _read_function_name(class_member) == function_name:
+			return class_member
+	return null
+
+
+static func _read_function_name(block_node: BetterDotBlocksNode) -> String:
+	var first_line: String = BetterDotBlocksGdscriptSerializer.format_block_code(block_node).get_slice("\n", 0)
+	var name_match: RegExMatch = _get_function_name_regex().search(first_line)
+	return "" if name_match == null else name_match.get_string(1)
+
+
+static var _function_name_regex: RegEx = null
+
+
+static func _get_function_name_regex() -> RegEx:
+	if _function_name_regex == null:
+		_function_name_regex = RegEx.create_from_string(FUNCTION_NAME_PATTERN)
+	return _function_name_regex
+
+
+func _merge_into_existing_function(existing_function: BetterDotBlocksNode, new_function: BetterDotBlocksNode) -> void:
+	var added_blocks: Array[BetterDotBlocksNode] = []
+	for new_child: BetterDotBlocksNode in new_function.structure.child_blocks:
+		if new_child.identity.template_id != "control_pass" and not new_child.structure.is_blank_line:
+			added_blocks.append(new_child)
+	if added_blocks.is_empty():
+		return
+	_remove_single_placeholder_pass(existing_function.structure.child_blocks, existing_function.identity.node_id)
+	existing_function.structure.child_blocks.append_array(added_blocks)
+
+
+## Class-level blocks dropped in a function body go to the top level below it, two blank lines apart.
+func _place_inserted_nodes(
+	workspace: BetterDotBlocksWorkspaceState,
+	target_list: Array[BetterDotBlocksNode],
+	nodes_to_insert: Array[BetterDotBlocksNode],
+	container_node_id: int,
+	insertion_index: int
+) -> void:
+	var placed_nodes: Array[BetterDotBlocksNode] = nodes_to_insert.duplicate()
+	var effective_list: Array[BetterDotBlocksNode] = target_list
+	var effective_index: int = insertion_index
+	if _must_leave_body(workspace, nodes_to_insert[0], container_node_id):
+		effective_list = workspace.document.root_blocks
+		effective_index = _find_top_level_index_after(workspace, container_node_id)
+		placed_nodes.push_front(_create_blank_line(workspace))
+		placed_nodes.push_front(_create_blank_line(workspace))
+	else:
+		_remove_single_placeholder_pass(target_list, container_node_id)
+	effective_index = settle_insertion_index(workspace, effective_list, effective_index, nodes_to_insert[0])
+	_splice_nodes_into_list(effective_list, placed_nodes, effective_index)
+
+
+## A function, signal, event hat or other class-level block dropped inside a function body goes to
+## the script's top level just below that function instead, where Godot accepts it.
+func _must_leave_body(workspace: BetterDotBlocksWorkspaceState, first_node: BetterDotBlocksNode, container_node_id: int) -> bool:
+	var container_node: BetterDotBlocksNode = find_node_by_id(workspace.document.root_blocks, container_node_id)
+	return BetterDotBlocksPlacementRules.is_class_level(first_node) and not BetterDotBlocksPlacementRules.is_class_body(container_node)
+
+
+func _find_top_level_index_after(workspace: BetterDotBlocksWorkspaceState, container_node_id: int) -> int:
+	var root_blocks: Array[BetterDotBlocksNode] = workspace.document.root_blocks
+	for root_index: int in range(root_blocks.size()):
+		var single_root: Array[BetterDotBlocksNode] = [root_blocks[root_index]]
+		if find_node_by_id(single_root, container_node_id) != null:
+			return root_index + 1
+	return APPEND_AT_END_INDEX
+
+
+func _create_blank_line(workspace: BetterDotBlocksWorkspaceState) -> BetterDotBlocksNode:
+	var blank_node: BetterDotBlocksNode = BetterDotBlocksNode.new()
+	blank_node.identity.node_id = workspace.allocate_node_id()
+	blank_node.identity.template_id = BetterDotBlocksPaletteCatalog.TEMPLATE_BLANK_LINE
+	blank_node.identity.category_id = BetterDotBlocksPaletteCatalog.CATEGORY_STRUCTURE
+	blank_node.structure.is_blank_line = true
+	return blank_node
+
+
 ## Where blocks asked to go at requested_index land: above the script's closing newline and never
 ## between an `if` and its `elif` or `else`.
 static func settle_insertion_index(
@@ -103,6 +196,9 @@ static func settle_insertion_index(
 	return BetterDotBlocksBranchChain.settle_insertion_index(target_list, effective_index, first_inserted_node)
 
 
+## A script's last blank line is its closing newline. Blocks dropped or pasted at the very end of
+## the script go above it, so the file keeps ending in a newline (Godot 4.3 cannot parse a lambda
+## on a last line without one). APPEND_AT_END_INDEX and indices past the end count as the end.
 static func keep_final_newline_last(
 	workspace: BetterDotBlocksWorkspaceState,
 	target_list: Array[BetterDotBlocksNode],

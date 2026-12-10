@@ -11,6 +11,7 @@ const COMMENT_TEMPLATE_IDS: PackedStringArray = [
 	BetterDotBlocksPaletteCatalog.TEMPLATE_DOC_COMMENT_BLANK,
 ]
 const FALLBACK_EMPTY_BODY_STATEMENT: String = "pass"
+const MATCH_CATCH_ALL_PATTERN: String = "_:"
 ## Properties whose body holds `set`/`get` accessors. Without accessors the trailing colon goes,
 ## since `var health: int = 100:` with `pass` under it does not parse.
 const ACCESSOR_HOLDER_TEMPLATE_IDS: PackedStringArray = [
@@ -154,7 +155,7 @@ func _append_single_block(
 	if is_property_without_accessors:
 		_append_block_sequence(structure.child_blocks, indentation.enter_body(structure), output_lines)
 		return
-	_append_compound_body(structure, indentation.enter_body(structure), output_lines)
+	_append_compound_body(block_node, indentation.enter_body(structure), output_lines)
 
 
 func _is_property_without_accessors(block_node: BetterDotBlocksNode) -> bool:
@@ -182,12 +183,13 @@ func _append_code_lines_with_number(
 
 
 func _append_compound_body(
-	structure: BetterDotBlocksNode.BlockNodeStructure,
+	block_node: BetterDotBlocksNode,
 	child_indentation: BodyIndentation,
 	output_lines: PackedStringArray
 ) -> void:
+	var structure: BetterDotBlocksNode.BlockNodeStructure = block_node.structure
 	if not _has_executable_child(structure.child_blocks):
-		output_lines.append(child_indentation.prefix + FALLBACK_EMPTY_BODY_STATEMENT)
+		_append_empty_body(block_node, child_indentation, output_lines)
 		return
 	_append_block_sequence(structure.child_blocks, child_indentation, output_lines)
 	if _has_code_child(structure.child_blocks):
@@ -197,6 +199,19 @@ func _append_compound_body(
 	while structure.child_blocks[structure.child_blocks.size() - 1 - trailing_blank_count].structure.is_blank_line:
 		trailing_blank_count += 1
 	output_lines.insert(output_lines.size() - trailing_blank_count, child_indentation.prefix + FALLBACK_EMPTY_BODY_STATEMENT)
+
+
+## A `match` holds branches, not statements, so its empty body is a catch-all branch.
+func _append_empty_body(
+	block_node: BetterDotBlocksNode,
+	child_indentation: BodyIndentation,
+	output_lines: PackedStringArray
+) -> void:
+	if block_node.identity.template_id == BetterDotBlocksPaletteCatalog.TEMPLATE_MATCH:
+		output_lines.append(child_indentation.prefix + MATCH_CATCH_ALL_PATTERN)
+		output_lines.append(child_indentation.prefix + child_indentation.unit + FALLBACK_EMPTY_BODY_STATEMENT)
+		return
+	output_lines.append(child_indentation.prefix + FALLBACK_EMPTY_BODY_STATEMENT)
 
 
 func _has_executable_child(child_blocks: Array[BetterDotBlocksNode]) -> bool:
