@@ -31,6 +31,7 @@ class WorkspaceChildControls extends RefCounted:
 
 var _controls: WorkspaceChildControls = WorkspaceChildControls.new()
 var _tree_editor: BetterDotBlocksTreeEditor = BetterDotBlocksTreeEditor.new()
+var _group_mover: BetterDotBlocksBlockGroupMover = BetterDotBlocksBlockGroupMover.new()
 ## Nullable until initialize_workspace binds the plugin's shared workspace state and catalog.
 var _workspace_state: BetterDotBlocksWorkspaceState = null
 var _palette_catalog: BetterDotBlocksPaletteCatalog = null
@@ -100,6 +101,10 @@ static func _is_delete_key(key_event: InputEventKey) -> bool:
 
 
 func _delete_selected_block() -> bool:
+	if _workspace_state.document.selected_node_ids.size() > 1:
+		if _group_mover.delete_group(_workspace_state, _workspace_state.document.selected_node_ids):
+			_commit_block_change()
+		return true
 	var selected_node_id: int = _workspace_state.document.selected_node_id
 	if selected_node_id == BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID:
 		return false
@@ -283,6 +288,8 @@ func refresh_document_view() -> void:
 	var selected_container_id: int = _workspace_state.document.selected_container_node_id
 	var selected_node_id: int = _workspace_state.document.selected_node_id
 	var canvas_panel: BetterDotBlocksCanvasPanel = _controls.canvas_panel
+	_prune_missing_multi_selection()
+	canvas_panel.update_multi_selection_highlight(_workspace_state.document.selected_node_ids)
 	canvas_panel.render_document_blocks(root_blocks, selected_container_id, selected_node_id)
 
 
@@ -354,7 +361,7 @@ func _build_split_columns() -> void:
 	palette_column.add_child(category_header)
 	_controls.category_header = category_header
 
-	category_header.canvas_block_trashed.connect(_handle_block_delete_requested)
+	category_header.canvas_blocks_trashed.connect(_handle_blocks_trashed)
 
 	var search_bar: BetterDotBlocksPaletteSearchBar = BetterDotBlocksPaletteSearchBar.new()
 	search_bar.search_query_changed.connect(_handle_search_query_changed)
@@ -366,7 +373,7 @@ func _build_split_columns() -> void:
 	var palette_drawer: BetterDotBlocksPaletteDrawer = BetterDotBlocksPaletteDrawer.new()
 	palette_drawer.template_activated.connect(_handle_palette_template_activated)
 	palette_drawer.template_pin_toggled.connect(_handle_template_pin_toggled)
-	palette_drawer.canvas_block_trashed.connect(_handle_block_delete_requested)
+	palette_drawer.canvas_blocks_trashed.connect(_handle_blocks_trashed)
 	palette_column.add_child(palette_drawer)
 	_controls.palette_drawer = palette_drawer
 
@@ -384,6 +391,10 @@ func _create_canvas_panel() -> BetterDotBlocksCanvasPanel:
 	canvas_panel.container_target_toggled.connect(_handle_container_target_toggled)
 	canvas_panel.target_reset_requested.connect(_handle_target_reset_requested)
 	canvas_panel.block_selected.connect(_handle_block_selected)
+	canvas_panel.block_selection_toggled.connect(_handle_block_selection_toggled)
+	canvas_panel.box_selection_finished.connect(_handle_box_selection_finished)
+	canvas_panel.block_group_relocation_requested.connect(_handle_block_group_relocation_requested)
+	canvas_panel.drag_group_resolver = _resolve_drag_group
 	canvas_panel.block_duplicate_requested.connect(_handle_block_duplicate_requested)
 	canvas_panel.block_delete_requested.connect(_handle_block_delete_requested)
 	canvas_panel.variable_typing_requested.connect(_handle_variable_typing_requested)
@@ -586,12 +597,92 @@ func _handle_socket_drop_requested(
 func _handle_block_selected(node_id: int) -> void:
 	if _workspace_state == null or _controls.canvas_panel == null:
 		return
-	_workspace_state.document.selected_node_id = node_id
-	_controls.canvas_panel.update_selection_highlight(node_id)
+	var no_group_node_ids: Array[int] = []
+	_apply_selection(node_id, no_group_node_ids)
 	# Moves keyboard focus into the block view so Delete and Ctrl+Z act on blocks, not another dock;
 	# a socket being typed in keeps its focus.
 	if is_inside_tree() and not _is_text_field_focused():
 		_controls.canvas_panel.grab_focus()
+
+
+## The first toggle keeps the block that was already selected, so Shift-click grows a selection.
+func _handle_block_selection_toggled(node_id: int) -> void:
+	if _workspace_state == null or _controls.canvas_panel == null:
+		return
+	var selected_node_ids: Array[int] = _list_current_selection()
+	if selected_node_ids.has(node_id):
+		selected_node_ids.erase(node_id)
+	else:
+		selected_node_ids.append(node_id)
+	selected_node_ids = _group_mover.order_and_normalize_group(_workspace_state, selected_node_ids)
+	var primary_node_id: int = node_id if selected_node_ids.has(node_id) else _first_or_none(selected_node_ids)
+	_apply_selection(primary_node_id, selected_node_ids)
+
+
+func _handle_box_selection_finished(node_ids: Array[int], is_additive: bool) -> void:
+	if _workspace_state == null or _controls.canvas_panel == null:
+		return
+	var selected_node_ids: Array[int] = []
+	if is_additive:
+		selected_node_ids = _list_current_selection()
+	selected_node_ids.append_array(node_ids)
+	selected_node_ids = _group_mover.order_and_normalize_group(_workspace_state, selected_node_ids)
+	_apply_selection(_first_or_none(selected_node_ids), selected_node_ids)
+	if is_inside_tree() and not selected_node_ids.is_empty():
+		_controls.canvas_panel.grab_focus()
+
+
+func _list_current_selection() -> Array[int]:
+	var selected_node_ids: Array[int] = _workspace_state.document.selected_node_ids.duplicate()
+	var primary_node_id: int = _workspace_state.document.selected_node_id
+	if primary_node_id != BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID and not selected_node_ids.has(primary_node_id):
+		selected_node_ids.append(primary_node_id)
+	return selected_node_ids
+
+
+## A one-block selection is kept as the plain single selection, so only real groups show as such.
+func _apply_selection(primary_node_id: int, selected_node_ids: Array[int]) -> void:
+	_workspace_state.document.selected_node_id = primary_node_id
+	var group_node_ids: Array[int] = []
+	if selected_node_ids.size() > 1:
+		group_node_ids = selected_node_ids
+	_workspace_state.document.selected_node_ids = group_node_ids
+	_controls.canvas_panel.update_multi_selection_highlight(_workspace_state.document.selected_node_ids)
+	_controls.canvas_panel.update_selection_highlight(primary_node_id)
+
+
+static func _first_or_none(node_ids: Array[int]) -> int:
+	if node_ids.is_empty():
+		return BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
+	return node_ids[0]
+
+
+func _prune_missing_multi_selection() -> void:
+	var selected_node_ids: Array[int] = _workspace_state.document.selected_node_ids
+	if selected_node_ids.is_empty():
+		return
+	var remaining_ids: Array[int] = _group_mover.order_and_normalize_group(_workspace_state, selected_node_ids)
+	if remaining_ids.size() < 2:
+		remaining_ids.clear()
+	_workspace_state.document.selected_node_ids = remaining_ids
+
+
+func _resolve_drag_group(node_id: int, is_single_block_drag: bool) -> Array[int]:
+	var single_group: Array[int] = [node_id]
+	if _workspace_state == null:
+		return single_group
+	return _group_mover.resolve_drag_group(_workspace_state, node_id, is_single_block_drag)
+
+
+func _handle_block_group_relocation_requested(
+	node_ids: Array[int],
+	target_container_node_id: int,
+	insertion_index: int
+) -> void:
+	if _workspace_state == null:
+		return
+	if _group_mover.relocate_group(_workspace_state, node_ids, target_container_node_id, insertion_index):
+		_commit_block_change()
 
 
 func _handle_block_duplicate_requested(node_id: int) -> void:
@@ -664,6 +755,13 @@ func _handle_target_reset_requested() -> void:
 		BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
 	)
 	refresh_document_view()
+
+
+func _handle_blocks_trashed(node_ids: Array[int]) -> void:
+	if _workspace_state == null:
+		return
+	if _group_mover.delete_group(_workspace_state, node_ids):
+		_commit_block_change()
 
 
 func _handle_block_delete_requested(node_id: int) -> void:

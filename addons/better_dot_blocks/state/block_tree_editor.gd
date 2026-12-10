@@ -571,6 +571,19 @@ func _clone_socket(
 	return cloned_socket
 
 
+## The body list a drop into container_node_id lands in (the script root when it is not a container).
+func resolve_insertion_list(
+	workspace: BetterDotBlocksWorkspaceState,
+	container_node_id: int
+) -> Array[BetterDotBlocksNode]:
+	return _resolve_insertion_list(workspace.document.root_blocks, container_node_id)
+
+
+## A body that only held `pass` gets real blocks, so the placeholder goes.
+func remove_placeholder_pass_before_insert(target_list: Array[BetterDotBlocksNode], container_node_id: int) -> void:
+	_remove_single_placeholder_pass(target_list, container_node_id)
+
+
 func _resolve_insertion_list(
 	root_blocks: Array[BetterDotBlocksNode],
 	container_node_id: int

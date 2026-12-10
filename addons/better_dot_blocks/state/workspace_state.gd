@@ -39,6 +39,8 @@ class WorkspaceDocumentState extends RefCounted:
 	var detected_extends_class: String = ""
 	var root_blocks: Array[BetterDotBlocksNode] = []
 	var selected_node_id: int = NO_SELECTED_NODE_ID
+	## Extra blocks picked with Shift/Ctrl/Cmd-click or a selection box; empty for a plain single selection.
+	var selected_node_ids: Array[int] = []
 	var selected_container_node_id: int = NO_SELECTED_CONTAINER_NODE_ID
 	var next_node_id: int = 1
 
@@ -143,6 +145,7 @@ func reset_document_blocks(
 ) -> void:
 	document.root_blocks = parsed_blocks
 	document.selected_node_id = NO_SELECTED_NODE_ID
+	document.selected_node_ids.clear()
 	document.selected_container_node_id = NO_SELECTED_CONTAINER_NODE_ID
 	document.next_node_id = maximum_existing_id + 1
 	mode.has_unsynced_block_changes = false

@@ -129,14 +129,16 @@ func _check_move_block_out_of_function() -> void:
 	var ready_widget: BetterDotBlocksBlockWidget = _find_canvas_widget(mounted, "func _ready() -> void:")
 	var first_widget: BetterDotBlocksBlockWidget = _find_canvas_widget(mounted, "print(\"first\")")
 	var drop_top_left: Vector2 = ready_widget.global_position + Vector2(0.0, ready_widget.size.y)
+	_set_single_block_modifier_held(true)
 	await _drag_with_mouse(
 		first_widget.global_position + GRAB_INSET_PIXELS,
 		drop_top_left + GRAB_INSET_PIXELS
 	)
+	_set_single_block_modifier_held(false)
 	_assert_source_contains(
 		mounted,
 		"func _ready() -> void:\n\tprint(\"second\")\nprint(\"first\")\n\nfunc _process",
-		"Dragging a body block out past the C-block tongue un-nests it to top level"
+		"Ctrl/Cmd-dragging a body block out past the C-block tongue un-nests only that block"
 	)
 	_unmount(mounted)
 
@@ -158,8 +160,8 @@ func _check_move_block_into_other_function_body() -> void:
 	)
 	_assert_with_source(
 		mounted,
-		mounted.serialize().ends_with("func _process(delta: float) -> void:\n\tprint(\"first\")"),
-		"Dropping into a C-block body nests the block and replaces the placeholder pass"
+		mounted.serialize().ends_with("func _process(delta: float) -> void:\n\tprint(\"first\")\n\tprint(\"second\")"),
+		"Dropping into a C-block body nests the dragged block with the stack below it, replacing the placeholder pass"
 	)
 	_unmount(mounted)
 
@@ -269,7 +271,9 @@ func _check_drag_onto_palette_deletes_block() -> void:
 	var mounted: MountedWorkspace = await _mount_sample_workspace()
 	var first_widget: BetterDotBlocksBlockWidget = _find_canvas_widget(mounted, "print(\"first\")")
 	var palette_center: Vector2 = mounted.view.get_palette_drawer().get_global_rect().get_center()
+	_set_single_block_modifier_held(true)
 	await _drag_with_mouse(first_widget.global_position + GRAB_INSET_PIXELS, palette_center)
+	_set_single_block_modifier_held(false)
 	_assert_source_contains(
 		mounted,
 		"func _ready() -> void:\n\tprint(\"second\")\n",
@@ -456,6 +460,15 @@ func _drag_with_mouse(start_point: Vector2, end_point: Vector2) -> void:
 		await _scene_tree.process_frame
 	_push_left_button(end_point, false)
 	await _settle_frames()
+
+
+## Input.is_key_pressed only sees keys sent through Input, not Viewport.push_input.
+func _set_single_block_modifier_held(is_held: bool) -> void:
+	var key_event: InputEventKey = InputEventKey.new()
+	key_event.keycode = KEY_CTRL
+	key_event.physical_keycode = KEY_CTRL
+	key_event.pressed = is_held
+	Input.parse_input_event(key_event)
 
 
 func _push_left_button(point: Vector2, is_pressed: bool) -> void:

@@ -12,12 +12,17 @@ signal duplicate_requested(node_id: int)
 signal delete_requested(node_id: int)
 signal variable_typing_requested(node_id: int, typing: String)
 signal container_target_toggled(node_id: int)
+signal block_selection_toggled(node_id: int)
 
 const DRAG_KIND_KEY: String = "drag_kind"
 const DRAG_KIND_PALETTE_TEMPLATE: String = "palette_template"
 const DRAG_KIND_CANVAS_BLOCK: String = "canvas_block"
 const DRAG_TEMPLATE_ID_KEY: String = "template_id"
 const DRAG_NODE_ID_KEY: String = "node_id"
+## Every block travelling with the drag, in document order; the grabbed block is one of them.
+const DRAG_GROUP_NODE_IDS_KEY: String = "group_node_ids"
+## Long stacks are cut short in the drag preview so it never covers the whole canvas.
+const MAXIMUM_DRAG_PREVIEW_BLOCK_COUNT: int = 12
 ## True when the dragged block's code is a valid expression and may therefore fill a socket.
 const DRAG_IS_VALUE_BLOCK_KEY: String = "is_value_block"
 const DRAG_HAS_INDENT_BODY_KEY: String = "has_indent_body"
@@ -147,6 +152,10 @@ class DropletSocketInput extends LineEdit:
 class WidgetModelState extends RefCounted:
 	var is_palette_preview: bool = false
 	var has_pending_press: bool = false
+	## Set on a modifier press, or a plain press on a multi-selected block, and resolved on release
+	## so pressing to drag never changes the selection first.
+	var has_pending_selection_click: bool = false
+	var is_pending_click_toggle: bool = false
 	var node_id: int = 0
 	var template_id: String = ""
 	var category_id: String = ""
@@ -164,6 +173,7 @@ class WidgetVisualStyle extends RefCounted:
 	var scale_fraction: float = 1.0
 	var is_selected_node: bool = false
 	var is_drag_ghost: bool = false
+	var is_in_multi_selection: bool = false
 	## Passed on to value blocks nested in sockets, which may be the selected block themselves.
 	var selected_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
 
@@ -462,6 +472,8 @@ static func can_drop_payload_into_socket(drag_data: Variant, socket_owner_node_i
 		return false
 	if not bool(drag_payload.get(DRAG_IS_VALUE_BLOCK_KEY, false)):
 		return false
+	if extract_dragged_group_node_ids(drag_data).size() > 1:
+		return false
 	if is_canvas_block_drag_data(drag_data):
 		var dragged_node_id: int = extract_dragged_node_id(drag_data)
 		return dragged_node_id > 0 and dragged_node_id != socket_owner_node_id
@@ -480,6 +492,19 @@ static func extract_dragged_node_id(drag_data: Variant) -> int:
 		return 0
 	var drag_payload: Dictionary = drag_data as Dictionary
 	return int(drag_payload.get(DRAG_NODE_ID_KEY, 0))
+
+
+## The grabbed block alone when the payload predates group drags.
+static func extract_dragged_group_node_ids(drag_data: Variant) -> Array[int]:
+	var group_node_ids: Array[int] = []
+	if not is_canvas_block_drag_data(drag_data):
+		return group_node_ids
+	var drag_payload: Dictionary = drag_data as Dictionary
+	for node_id: Variant in drag_payload.get(DRAG_GROUP_NODE_IDS_KEY, []):
+		group_node_ids.append(int(node_id))
+	if group_node_ids.is_empty():
+		group_node_ids.append(extract_dragged_node_id(drag_data))
+	return group_node_ids
 
 
 func _notification(what_notification: int) -> void:
@@ -537,9 +562,38 @@ func _handle_canvas_mouse_button(mouse_button_event: InputEventMouseButton) -> v
 		block_selected.emit(_model.node_id)
 		_open_context_popup_menu()
 		return
-	if mouse_button_event.button_index == MOUSE_BUTTON_LEFT and mouse_button_event.pressed:
-		accept_event()
-		block_selected.emit(_model.node_id)
+	if mouse_button_event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	accept_event()
+	if not mouse_button_event.pressed:
+		_resolve_pending_selection_click()
+		return
+	var is_toggle_click: bool = is_selection_toggle_modifier_held(mouse_button_event)
+	if is_toggle_click or _style.is_in_multi_selection:
+		_model.has_pending_selection_click = true
+		_model.is_pending_click_toggle = is_toggle_click
+		return
+	block_selected.emit(_model.node_id)
+
+
+func _resolve_pending_selection_click() -> void:
+	if not _model.has_pending_selection_click:
+		return
+	_model.has_pending_selection_click = false
+	if _model.is_pending_click_toggle:
+		block_selection_toggled.emit(_model.node_id)
+		return
+	block_selected.emit(_model.node_id)
+
+
+## Shift, Ctrl, or Cmd on macOS add a block to (or take it out of) the selection.
+static func is_selection_toggle_modifier_held(input_event: InputEventWithModifiers) -> bool:
+	return input_event.shift_pressed or input_event.ctrl_pressed or input_event.meta_pressed
+
+
+## Ctrl (Cmd on macOS) while starting a drag takes only the grabbed block, not the stack below it.
+static func is_single_block_drag_modifier_held() -> bool:
+	return Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META)
 
 
 func _get_drag_data(at_position: Vector2) -> Variant:
@@ -581,11 +635,79 @@ func _begin_palette_template_drag(at_position: Vector2) -> Variant:
 func _begin_canvas_block_drag(at_position: Vector2) -> Variant:
 	if _model.node_id <= 0 or not _is_point_on_own_block_surface(at_position):
 		return null
+	_model.has_pending_selection_click = false
+	var drag_payload: Dictionary = _build_drag_payload(DRAG_KIND_CANVAS_BLOCK, at_position)
+	var group_nodes: Array[BetterDotBlocksNode] = _resolve_drag_group_nodes()
+	var group_node_ids: Array[int] = []
+	for group_node: BetterDotBlocksNode in group_nodes:
+		group_node_ids.append(group_node.identity.node_id)
+	drag_payload[DRAG_GROUP_NODE_IDS_KEY] = group_node_ids
+	if group_nodes.size() > 1:
+		drag_payload[DRAG_IS_VALUE_BLOCK_KEY] = false
 	_style.is_drag_ghost = true
 	queue_redraw()
-	if _model.bound_node != null:
-		_show_drag_preview(_create_canvas_drag_preview(_model.bound_node), at_position)
-	return _build_drag_payload(DRAG_KIND_CANVAS_BLOCK, at_position)
+	if is_instance_valid(_canvas_drop_delegate):
+		_canvas_drop_delegate.mark_drag_ghosts(group_node_ids)
+	if not group_nodes.is_empty():
+		_show_drag_preview(_create_group_drag_preview(group_nodes), at_position)
+	return drag_payload
+
+
+func _resolve_drag_group_nodes() -> Array[BetterDotBlocksNode]:
+	var group_nodes: Array[BetterDotBlocksNode] = []
+	if is_instance_valid(_canvas_drop_delegate):
+		group_nodes = _canvas_drop_delegate.resolve_drag_group_nodes(
+			_model.node_id,
+			is_single_block_drag_modifier_held()
+		)
+	if group_nodes.is_empty() and _model.bound_node != null:
+		group_nodes.append(_model.bound_node)
+	return group_nodes
+
+
+func _create_group_drag_preview(group_nodes: Array[BetterDotBlocksNode]) -> Control:
+	if group_nodes.size() == 1:
+		return _create_canvas_drag_preview(group_nodes[0])
+	var preview_column: VBoxContainer = VBoxContainer.new()
+	preview_column.add_theme_constant_override("separation", BetterDotBlocksPaletteTheme.BLOCK_STACK_SPACING_PIXELS)
+	for group_node: BetterDotBlocksNode in group_nodes.slice(0, MAXIMUM_DRAG_PREVIEW_BLOCK_COUNT):
+		preview_column.add_child(_create_canvas_drag_preview(group_node))
+	return preview_column
+
+
+## Called on every widget so blocks travelling in a group drag fade out like the grabbed one.
+func mark_drag_ghost_for_ids(ghost_flags_by_node_id: Dictionary) -> void:
+	if ghost_flags_by_node_id.has(_model.node_id) and not _style.is_drag_ghost:
+		_style.is_drag_ghost = true
+		queue_redraw()
+	for descendant_widget: BetterDotBlocksBlockWidget in _list_descendant_widgets():
+		descendant_widget.mark_drag_ghost_for_ids(ghost_flags_by_node_id)
+
+
+func update_multi_selection_highlight(selected_flags_by_node_id: Dictionary) -> void:
+	var is_in_multi_selection: bool = selected_flags_by_node_id.has(_model.node_id)
+	if is_in_multi_selection != _style.is_in_multi_selection:
+		_style.is_in_multi_selection = is_in_multi_selection
+		queue_redraw()
+	for descendant_widget: BetterDotBlocksBlockWidget in _list_descendant_widgets():
+		descendant_widget.update_multi_selection_highlight(selected_flags_by_node_id)
+
+
+## A compound block is picked by its header row only, so a box around lines inside a function
+## selects those lines rather than the whole function.
+func get_selection_hit_rect() -> Rect2:
+	if _model.has_indent_body and _layout.header_margin != null:
+		return _layout.header_margin.get_global_rect()
+	return get_global_rect()
+
+
+func get_bound_node_id() -> int:
+	return _model.node_id
+
+
+## Blocks in this block's body, without the value blocks sitting in its sockets.
+func list_body_block_widgets() -> Array[BetterDotBlocksBlockWidget]:
+	return _layout.child_widgets
 
 
 func _can_serve_as_socket_value() -> bool:
@@ -748,15 +870,19 @@ func _compute_compound_polygon() -> PackedVector2Array:
 	)
 
 
+func _is_highlighted_as_selected() -> bool:
+	return _style.is_selected_node or _style.is_in_multi_selection or _model.is_selected_container
+
+
 func _resolve_outline_color(fill_color: Color) -> Color:
-	if not _style.is_drag_ghost and (_style.is_selected_node or _model.is_selected_container):
+	if not _style.is_drag_ghost and _is_highlighted_as_selected():
 		return BetterDotBlocksPaletteTheme.ACTIVE_CONTAINER_HIGHLIGHT_COLOR
 	return BetterDotBlocksPaletteTheme.resolve_border_color(fill_color)
 
 
 func _resolve_outline_width_pixels() -> float:
 	var zoom_stroke_scale: float = maxf(1.0, _style.scale_fraction)
-	if not _style.is_drag_ghost and (_style.is_selected_node or _model.is_selected_container):
+	if not _style.is_drag_ghost and _is_highlighted_as_selected():
 		return BetterDotBlocksPaletteTheme.SELECTED_OUTLINE_WIDTH_PIXELS * zoom_stroke_scale
 	return BetterDotBlocksPaletteTheme.BLOCK_OUTLINE_WIDTH_PIXELS * zoom_stroke_scale
 
@@ -1155,6 +1281,7 @@ func _connect_descendant_widget_signals(descendant_widget: BetterDotBlocksBlockW
 	descendant_widget.duplicate_requested.connect(_forward_child_duplicate_requested)
 	descendant_widget.delete_requested.connect(_forward_child_delete_requested)
 	descendant_widget.variable_typing_requested.connect(_forward_child_variable_typing_requested)
+	descendant_widget.block_selection_toggled.connect(block_selection_toggled.emit)
 	descendant_widget.container_target_toggled.connect(
 		func(target_id: int) -> void: container_target_toggled.emit(target_id)
 	)

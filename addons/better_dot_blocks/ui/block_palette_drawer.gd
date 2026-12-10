@@ -4,7 +4,7 @@ extends PanelContainer
 ## Scrollable Droplet block drawer displaying scaled template previews and accepting trash drops.
 
 signal template_activated(template_id: String)
-signal canvas_block_trashed(node_id: int)
+signal canvas_blocks_trashed(node_ids: Array[int])
 signal template_pin_toggled(template_id: String)
 
 const DRAWER_BORDER_WIDTH_PIXELS: int = 1
@@ -204,9 +204,9 @@ func perform_trash_drop(drag_data: Variant) -> void:
 	clear_trash_drop_highlight()
 	if not can_trash:
 		return
-	var dragged_node_id: int = BetterDotBlocksBlockWidget.extract_dragged_node_id(drag_data)
-	if dragged_node_id > 0:
-		canvas_block_trashed.emit(dragged_node_id)
+	var dragged_group_node_ids: Array[int] = BetterDotBlocksBlockWidget.extract_dragged_group_node_ids(drag_data)
+	if dragged_group_node_ids.min() > 0:
+		canvas_blocks_trashed.emit(dragged_group_node_ids)
 
 
 func clear_trash_drop_highlight() -> void:

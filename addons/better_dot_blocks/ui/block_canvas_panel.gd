@@ -10,6 +10,10 @@ signal socket_value_changed(node_id: int, socket_index: int, updated_text: Strin
 signal container_target_toggled(node_id: int)
 signal target_reset_requested()
 signal block_selected(node_id: int)
+signal block_selection_toggled(node_id: int)
+## node_ids come from a selection box; empty when empty space was clicked.
+signal box_selection_finished(node_ids: Array[int], is_additive: bool)
+signal block_group_relocation_requested(node_ids: Array[int], target_container_node_id: int, insertion_index: int)
 signal block_duplicate_requested(node_id: int)
 signal variable_typing_requested(node_id: int, typing: String)
 signal block_delete_requested(node_id: int)
@@ -260,6 +264,15 @@ class CanvasRootDropZone extends MarginContainer:
 	## Bound by the canvas panel so empty canvas space resolves drops with the same slot logic.
 	var drop_evaluator: Callable = Callable()
 	var drop_performer: Callable = Callable()
+	## Gets presses on empty canvas space (blocks accept their own), which start a selection box.
+	var background_mouse_handler: Callable = Callable()
+
+	func _gui_input(input_event: InputEvent) -> void:
+		if not background_mouse_handler.is_valid() or not (input_event is InputEventMouse):
+			return
+		var global_point_pixels: Vector2 = get_global_transform() * (input_event as InputEventMouse).position
+		if bool(background_mouse_handler.call(input_event, global_point_pixels)):
+			accept_event()
 
 	func _init() -> void:
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -290,6 +303,7 @@ class CanvasLayoutControls extends RefCounted:
 	var root_drop_zone: CanvasRootDropZone = null
 	var block_stack: VBoxContainer = null
 	var drop_highlight_overlay: DropHighlightOverlay = null
+	var box_selection_overlay: BetterDotBlocksBoxSelectionOverlay = null
 	var root_widgets: Array[BetterDotBlocksBlockWidget] = []
 	## Lets a re-render keep the widgets of unchanged top-level blocks instead of rebuilding them.
 	var render_signatures_by_root_widget: Dictionary = {}
@@ -305,6 +319,10 @@ var _toolbar_scale_fraction: float = 1.0
 var _last_root_blocks: Array[BetterDotBlocksNode] = []
 var _last_selected_container_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
 var _last_selected_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
+var _last_multi_selected_flags_by_node_id: Dictionary = {}
+## Bound by the workspace view: (node_id, is_single_block_drag) -> the ids that travel with a drag.
+var drag_group_resolver: Callable = Callable()
+var _node_finder: BetterDotBlocksTreeEditor = BetterDotBlocksTreeEditor.new()
 var _drop_slot_resolver: BetterDotBlocksDropSlotResolver = BetterDotBlocksDropSlotResolver.new()
 var _zoom_input_interpreter: BetterDotBlocksZoomInputInterpreter = BetterDotBlocksZoomInputInterpreter.new()
 
@@ -349,6 +367,7 @@ func render_document_blocks(
 		_layout.root_widgets.append(block_widget)
 		ordered_children.append(block_widget)
 	_replace_block_stack_children(ordered_children)
+	_apply_multi_selection_highlight()
 	_schedule_gutter_refresh()
 
 
@@ -454,6 +473,74 @@ func apply_visual_theme(is_dark_theme: bool, scale_fraction: float) -> void:
 	)
 
 
+func update_multi_selection_highlight(selected_node_ids: Array[int]) -> void:
+	_last_multi_selected_flags_by_node_id.clear()
+	for node_id: int in selected_node_ids:
+		_last_multi_selected_flags_by_node_id[node_id] = true
+	_apply_multi_selection_highlight()
+
+
+func _apply_multi_selection_highlight() -> void:
+	for root_widget: BetterDotBlocksBlockWidget in _layout.root_widgets:
+		if is_instance_valid(root_widget):
+			root_widget.update_multi_selection_highlight(_last_multi_selected_flags_by_node_id)
+
+
+func get_multi_selected_node_ids() -> Array[int]:
+	var selected_node_ids: Array[int] = []
+	selected_node_ids.assign(_last_multi_selected_flags_by_node_id.keys())
+	return selected_node_ids
+
+
+func resolve_drag_group_nodes(node_id: int, is_single_block_drag: bool) -> Array[BetterDotBlocksNode]:
+	var group_nodes: Array[BetterDotBlocksNode] = []
+	if not drag_group_resolver.is_valid():
+		return group_nodes
+	for group_node_id: int in drag_group_resolver.call(node_id, is_single_block_drag):
+		var group_node: BetterDotBlocksNode = _node_finder.find_node_by_id(_last_root_blocks, group_node_id)
+		if group_node != null:
+			group_nodes.append(group_node)
+	return group_nodes
+
+
+func mark_drag_ghosts(node_ids: Array[int]) -> void:
+	var ghost_flags_by_node_id: Dictionary = {}
+	for node_id: int in node_ids:
+		ghost_flags_by_node_id[node_id] = true
+	for root_widget: BetterDotBlocksBlockWidget in _layout.root_widgets:
+		if is_instance_valid(root_widget):
+			root_widget.mark_drag_ghost_for_ids(ghost_flags_by_node_id)
+
+
+## Line blocks whose row the box touches; the workspace view drops ones carried by another pick.
+func collect_node_ids_in_box(selection_rect_global: Rect2) -> Array[int]:
+	var touched_node_ids: Array[int] = []
+	var pending_widgets: Array[BetterDotBlocksBlockWidget] = _layout.root_widgets.duplicate()
+	while not pending_widgets.is_empty():
+		var candidate_widget: BetterDotBlocksBlockWidget = pending_widgets.pop_back()
+		if not is_instance_valid(candidate_widget):
+			continue
+		pending_widgets.append_array(candidate_widget.list_body_block_widgets())
+		if candidate_widget.get_selection_hit_rect().intersects(selection_rect_global):
+			touched_node_ids.append(candidate_widget.get_bound_node_id())
+	return touched_node_ids
+
+
+func _handle_box_selection_finished(selection_rect_global: Rect2, is_additive: bool) -> void:
+	box_selection_finished.emit(collect_node_ids_in_box(selection_rect_global), is_additive)
+
+
+func _handle_empty_space_clicked(is_additive: bool) -> void:
+	if is_additive:
+		return
+	var no_node_ids: Array[int] = []
+	box_selection_finished.emit(no_node_ids, false)
+
+
+func get_box_selection_overlay() -> BetterDotBlocksBoxSelectionOverlay:
+	return _layout.box_selection_overlay
+
+
 func update_selection_highlight(selected_node_id: int) -> void:
 	_last_selected_node_id = selected_node_id
 	for root_widget: BetterDotBlocksBlockWidget in _layout.root_widgets:
@@ -485,6 +572,10 @@ func perform_canvas_drop(global_cursor_point: Vector2, drag_data: Variant) -> vo
 	if BetterDotBlocksBlockWidget.is_palette_template_drag_data(drag_data):
 		var template_id: String = BetterDotBlocksBlockWidget.extract_dragged_template_id(drag_data)
 		template_dropped.emit(template_id, drop_slot.container_node_id, drop_slot.insertion_index)
+		return
+	var group_node_ids: Array[int] = BetterDotBlocksBlockWidget.extract_dragged_group_node_ids(drag_data)
+	if group_node_ids.size() > 1:
+		block_group_relocation_requested.emit(group_node_ids, drop_slot.container_node_id, drop_slot.insertion_index)
 		return
 	var dragged_node_id: int = BetterDotBlocksBlockWidget.extract_dragged_node_id(drag_data)
 	block_relocation_requested.emit(
@@ -727,6 +818,13 @@ func _build_canvas_layout() -> void:
 	add_child(drop_highlight_overlay)
 	_layout.drop_highlight_overlay = drop_highlight_overlay
 
+	var box_selection_overlay: BetterDotBlocksBoxSelectionOverlay = BetterDotBlocksBoxSelectionOverlay.new()
+	box_selection_overlay.box_selection_finished.connect(_handle_box_selection_finished)
+	box_selection_overlay.empty_space_clicked.connect(_handle_empty_space_clicked)
+	add_child(box_selection_overlay)
+	_layout.box_selection_overlay = box_selection_overlay
+	_layout.root_drop_zone.background_mouse_handler = box_selection_overlay.handle_background_mouse_event
+
 
 func _populate_editor_columns(editor_columns: HBoxContainer) -> void:
 	var gutter: LineNumberGutter = LineNumberGutter.new()
@@ -921,6 +1019,7 @@ func _create_root_block_widget(
 	block_widget.item_dropped_into_socket.connect(_handle_widget_socket_item_dropped)
 	block_widget.container_target_toggled.connect(_handle_widget_target_toggled)
 	block_widget.block_selected.connect(_handle_widget_block_selected)
+	block_widget.block_selection_toggled.connect(block_selection_toggled.emit)
 	block_widget.duplicate_requested.connect(_handle_widget_duplicate_requested)
 	block_widget.delete_requested.connect(_handle_widget_delete_requested)
 	block_widget.variable_typing_requested.connect(variable_typing_requested.emit)

@@ -5,7 +5,7 @@ extends VBoxContainer
 
 signal category_selected(category_id: String)
 signal node_filter_changed(filter_tag: String)
-signal canvas_block_trashed(node_id: int)
+signal canvas_blocks_trashed(node_ids: Array[int])
 
 const OUTER_MARGIN_PIXELS: int = 4
 const LABEL_LEFT_PADDING_PIXELS: int = 6
@@ -130,9 +130,9 @@ func _drop_data(_at_position: Vector2, drag_data: Variant) -> void:
 	_clear_trash_drop_highlight()
 	if not can_trash:
 		return
-	var dragged_node_id: int = BetterDotBlocksBlockWidget.extract_dragged_node_id(drag_data)
-	if dragged_node_id > 0:
-		canvas_block_trashed.emit(dragged_node_id)
+	var dragged_group_node_ids: Array[int] = BetterDotBlocksBlockWidget.extract_dragged_group_node_ids(drag_data)
+	if dragged_group_node_ids.min() > 0:
+		canvas_blocks_trashed.emit(dragged_group_node_ids)
 
 
 func _build_header_surface() -> void:
