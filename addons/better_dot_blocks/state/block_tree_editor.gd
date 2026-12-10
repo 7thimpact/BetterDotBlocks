@@ -500,6 +500,15 @@ func _contains_descendant_id(root_node: BetterDotBlocksNode, candidate_id: int) 
 	return _find_in_block(root_node, candidate_id) != null
 
 
+## Nullable: where a line block sits, so callers can replace it in place.
+func locate_block_parent(workspace: BetterDotBlocksWorkspaceState, node_id: int) -> LocatedBlockParent:
+	return _locate_parent_list(
+		workspace.document.root_blocks,
+		node_id,
+		BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
+	)
+
+
 func _locate_parent_list(
 	blocks: Array[BetterDotBlocksNode],
 	target_node_id: int,

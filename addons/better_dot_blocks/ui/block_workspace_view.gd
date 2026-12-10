@@ -386,6 +386,7 @@ func _create_canvas_panel() -> BetterDotBlocksCanvasPanel:
 	canvas_panel.block_selected.connect(_handle_block_selected)
 	canvas_panel.block_duplicate_requested.connect(_handle_block_duplicate_requested)
 	canvas_panel.block_delete_requested.connect(_handle_block_delete_requested)
+	canvas_panel.variable_typing_requested.connect(_handle_variable_typing_requested)
 	canvas_panel.zoom_step_requested.connect(_handle_zoom_step_requested)
 	canvas_panel.zoom_reset_requested.connect(_handle_zoom_reset_requested)
 	return canvas_panel
@@ -601,6 +602,14 @@ func _handle_block_duplicate_requested(node_id: int) -> void:
 		node_id
 	)
 	if duplicated_node != null:
+		_commit_block_change()
+
+
+func _handle_variable_typing_requested(node_id: int, typing: String) -> void:
+	if _workspace_state == null:
+		return
+	var typing_editor: BetterDotBlocksVariableTypingEditor = BetterDotBlocksVariableTypingEditor.new()
+	if typing_editor.retype_variable(_workspace_state, node_id, typing, _palette_catalog):
 		_commit_block_change()
 
 

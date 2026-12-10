@@ -11,6 +11,7 @@ signal container_target_toggled(node_id: int)
 signal target_reset_requested()
 signal block_selected(node_id: int)
 signal block_duplicate_requested(node_id: int)
+signal variable_typing_requested(node_id: int, typing: String)
 signal block_delete_requested(node_id: int)
 signal zoom_step_requested(step_count: int)
 signal zoom_reset_requested()
@@ -922,6 +923,7 @@ func _create_root_block_widget(
 	block_widget.block_selected.connect(_handle_widget_block_selected)
 	block_widget.duplicate_requested.connect(_handle_widget_duplicate_requested)
 	block_widget.delete_requested.connect(_handle_widget_delete_requested)
+	block_widget.variable_typing_requested.connect(variable_typing_requested.emit)
 	block_widget.resized.connect(_schedule_gutter_refresh)
 	return block_widget
 

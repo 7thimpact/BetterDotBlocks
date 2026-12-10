@@ -19,6 +19,7 @@ const TEMPLATE_EXTENDS: String = "extends_class"
 const TEMPLATE_CLASS_NAME: String = "class_name_declaration"
 const TEMPLATE_VAR_DECLARE: String = "declare_variable"
 const TEMPLATE_VAR_TYPED: String = "declare_typed_variable"
+const TEMPLATE_VAR_INFERRED: String = "declare_inferred_variable"
 const TEMPLATE_EXPORT_VAR: String = "declare_export_variable"
 const TEMPLATE_CONST_DECLARE: String = "declare_constant"
 const TEMPLATE_ASSIGN: String = "assign_variable"
@@ -389,6 +390,14 @@ func _register_variable_templates() -> void:
 		["var ", " = ", ""],
 		["score", "0"],
 		"var {0} = {1}",
+		true
+	)
+	_register_statement(
+		TEMPLATE_VAR_INFERRED,
+		CATEGORY_VARIABLES,
+		["var ", " := ", ""],
+		["score", "0"],
+		"var {0} := {1}",
 		true
 	)
 	_register_statement(

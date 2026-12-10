@@ -10,6 +10,7 @@ signal item_dropped_into_socket(drag_payload: Dictionary, target_node_id: int, s
 signal block_selected(node_id: int)
 signal duplicate_requested(node_id: int)
 signal delete_requested(node_id: int)
+signal variable_typing_requested(node_id: int, typing: String)
 signal container_target_toggled(node_id: int)
 
 const DRAG_KIND_KEY: String = "drag_kind"
@@ -45,6 +46,10 @@ const CONTEXT_ACTION_DUPLICATE_ID: int = 0
 const CONTEXT_ACTION_DELETE_ID: int = 1
 const CONTEXT_LABEL_DUPLICATE: String = "Duplicate Block"
 const CONTEXT_LABEL_DELETE: String = "Delete Block"
+const CONTEXT_LABEL_TYPE_MENU: String = "Variable Type"
+const TYPE_MENU_LABEL_UNTYPED: String = "Untyped  (=)"
+const TYPE_MENU_LABEL_INFERRED: String = "Inferred  (:=)"
+const TYPE_MENU_NODE_NAME: String = "VariableTypeMenu"
 
 
 class LineNumberMarker extends RefCounted:
@@ -1149,6 +1154,7 @@ func _connect_descendant_widget_signals(descendant_widget: BetterDotBlocksBlockW
 	descendant_widget.block_selected.connect(_forward_child_block_selected)
 	descendant_widget.duplicate_requested.connect(_forward_child_duplicate_requested)
 	descendant_widget.delete_requested.connect(_forward_child_delete_requested)
+	descendant_widget.variable_typing_requested.connect(_forward_child_variable_typing_requested)
 	descendant_widget.container_target_toggled.connect(
 		func(target_id: int) -> void: container_target_toggled.emit(target_id)
 	)
@@ -1230,16 +1236,62 @@ func _open_context_popup_menu() -> void:
 		return
 	if _layout.context_popup == null:
 		var popup: PopupMenu = PopupMenu.new()
-		popup.add_item(CONTEXT_LABEL_DUPLICATE, CONTEXT_ACTION_DUPLICATE_ID)
-		popup.add_item(CONTEXT_LABEL_DELETE, CONTEXT_ACTION_DELETE_ID)
 		popup.id_pressed.connect(_handle_context_action_selected)
 		add_child(popup)
 		_layout.context_popup = popup
 
 	var context_popup: PopupMenu = _layout.context_popup
+	_populate_context_popup_menu(context_popup)
 	var cursor_screen_point: Vector2i = DisplayServer.mouse_get_position()
 	context_popup.position = cursor_screen_point
 	context_popup.popup()
+
+
+## Rebuilt on every open because a block's typing (and so its Type menu) changes after edits.
+func _populate_context_popup_menu(context_popup: PopupMenu) -> void:
+	context_popup.clear()
+	context_popup.add_item(CONTEXT_LABEL_DUPLICATE, CONTEXT_ACTION_DUPLICATE_ID)
+	context_popup.add_item(CONTEXT_LABEL_DELETE, CONTEXT_ACTION_DELETE_ID)
+	var previous_type_menu: Node = context_popup.get_node_or_null(TYPE_MENU_NODE_NAME)
+	if previous_type_menu != null:
+		context_popup.remove_child(previous_type_menu)
+		previous_type_menu.queue_free()
+	if not BetterDotBlocksVariableTypingEditor.is_retypable(_model.bound_node):
+		return
+	var type_menu: PopupMenu = build_variable_type_menu(_model.bound_node)
+	type_menu.name = TYPE_MENU_NODE_NAME
+	type_menu.index_pressed.connect(_handle_type_menu_index_pressed.bind(type_menu))
+	context_popup.add_child(type_menu)
+	context_popup.add_separator()
+	context_popup.add_submenu_item(CONTEXT_LABEL_TYPE_MENU, TYPE_MENU_NODE_NAME)
+
+
+## Each item's metadata is the typing to apply; the current typing is shown checked.
+static func build_variable_type_menu(block_node: BetterDotBlocksNode) -> PopupMenu:
+	var type_menu: PopupMenu = PopupMenu.new()
+	var current_typing: String = BetterDotBlocksVariableTypingEditor.read_typing(block_node)
+	var value_code: String = block_node.content.sockets[block_node.content.sockets.size() - 1].current_text
+	var guessed_type_name: String = BetterDotBlocksVariableTypingEditor.guess_type_name(value_code)
+	_add_type_menu_choice(type_menu, TYPE_MENU_LABEL_UNTYPED, BetterDotBlocksVariableTypingEditor.TYPING_UNTYPED, current_typing)
+	_add_type_menu_choice(type_menu, TYPE_MENU_LABEL_INFERRED, BetterDotBlocksVariableTypingEditor.TYPING_INFERRED, current_typing)
+	type_menu.add_separator()
+	_add_type_menu_choice(type_menu, ": %s =  (guessed)" % guessed_type_name, guessed_type_name, current_typing)
+	for type_name: String in BetterDotBlocksVariableTypingEditor.COMMON_TYPE_NAMES:
+		if type_name != guessed_type_name:
+			_add_type_menu_choice(type_menu, ": %s =" % type_name, type_name, current_typing)
+	return type_menu
+
+
+static func _add_type_menu_choice(type_menu: PopupMenu, label: String, typing: String, current_typing: String) -> void:
+	type_menu.add_check_item(label)
+	var item_index: int = type_menu.item_count - 1
+	type_menu.set_item_metadata(item_index, typing)
+	type_menu.set_item_checked(item_index, typing == current_typing)
+
+
+func _handle_type_menu_index_pressed(item_index: int, type_menu: PopupMenu) -> void:
+	var typing: String = str(type_menu.get_item_metadata(item_index))
+	variable_typing_requested.emit(_model.node_id, typing)
 
 
 func _handle_context_action_selected(action_id: int) -> void:
@@ -1286,6 +1338,10 @@ func _forward_child_duplicate_requested(node_id: int) -> void:
 
 func _forward_child_delete_requested(node_id: int) -> void:
 	delete_requested.emit(node_id)
+
+
+func _forward_child_variable_typing_requested(node_id: int, typing: String) -> void:
+	variable_typing_requested.emit(node_id, typing)
 
 
 func _clear_widget_children() -> void:
