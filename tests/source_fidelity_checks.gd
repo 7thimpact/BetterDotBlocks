@@ -18,6 +18,7 @@ const ROUND_TRIP_SOURCES_BY_NAME: Dictionary = {
 	"trailing spaces": "func a() -> void:   \n\tpass  \n\tprint(1) \t# note\n",
 	"names in other scripts": "var größe := 1\nfunc 移動() -> void:\n\tgröße += 1\n",
 	"trailing comment at the end of a body": "func a() -> void:\n\tif true:\n\t\tpass\n\t\t# old code\n\tprint(1)\n",
+	"comments inside a statement": "const COLORS: Array[Color] = [\n\tColor.WHITE, # Player one's color.\n\tColor(\"ff8f02\"),\n] # One per player.\nfunc a() -> void:\n\ttext +=\" - pose\\n\"\n\ttotal = (\n\t\t\tfirst\n\t\t\t# Half \"mix\" offset.\n\t\t\t- second\n\t)\n",
 	"one-line compound statements": "func a() -> void: pass\nstatic func b() -> int: return 1\nfunc c(value := Vector2(1, 2)): print(value)\nstatic func d(): pass\nfunc e() -> void:\n\twhile is_running: step()\n\tfor item: int in items: print(item)\n\tif x > 2: print(3)\n\telif x > 1: print(2)\n\telse: print(1)\n",
 }
 
@@ -148,6 +149,18 @@ func _verify_new_block_kinds() -> void:
 	var annotated_blocks: Array[BetterDotBlocksNode] = _parse(ROUND_TRIP_SOURCES_BY_NAME["annotated property with accessors"])
 	_assert_equals.call(annotated_blocks[0].identity.template_id, BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATED_PROPERTY, "An @export property with set/get bodies is one block")
 	_verify_one_line_compound_rules()
+	_verify_comments_inside_statements()
+
+
+## A comment inside a multi-line statement, even with quotes in its prose, no longer turns the
+## statement into a raw line, and a comment after its closing line is its trailing comment.
+func _verify_comments_inside_statements() -> void:
+	var root_blocks: Array[BetterDotBlocksNode] = _parse(ROUND_TRIP_SOURCES_BY_NAME["comments inside a statement"])
+	_assert_true.call(root_blocks[0].identity.template_id != BetterDotBlocksPaletteCatalog.TEMPLATE_RAW_CODE, "A list with comments between its items is a real block")
+	_assert_equals.call(root_blocks[0].content.trailing_comment, " # One per player.", "The comment after the closing bracket is the trailing comment")
+	var function_body: Array[BetterDotBlocksNode] = root_blocks[1].structure.child_blocks
+	_assert_equals.call(function_body[0].identity.template_id, "compound_assign_add", "`+=` with no space after it is a compound assignment block")
+	_assert_true.call(function_body[1].identity.template_id != BetterDotBlocksPaletteCatalog.TEMPLATE_RAW_CODE, "A parenthesised expression with a comment line is a real block")
 
 
 ## One-line branches chain like block branches, and a one-line function stays a class member.

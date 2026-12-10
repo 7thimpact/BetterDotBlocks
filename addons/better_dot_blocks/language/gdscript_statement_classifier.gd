@@ -385,7 +385,10 @@ func _try_classify_compound_assignment(
 	if left_target.is_empty() or right_expression.is_empty():
 		return null
 
-	var padded_operator: String = " " + operator_symbol + " "
+	# The spacing around the operator is kept as written (`text +="x"` too), so the line saves back unchanged.
+	var operator_start_index: int = statement_text.find(left_target) + left_target.length()
+	var operator_end_index: int = statement_text.rfind(right_expression)
+	var padded_operator: String = statement_text.substr(operator_start_index, operator_end_index - operator_start_index)
 	if left_target + padded_operator + right_expression != statement_text:
 		return null
 	return _build_compound_assignment_node(

@@ -10,6 +10,10 @@ const TRIPLE_QUOTE_DELIMITERS: Array[String] = ['"""', "'''"]
 const COMMENT_PREFIX: String = "#"
 ## Private-use character standing in for line breaks while a multi-line statement is classified.
 const LINE_BREAK_STAND_IN: String = "\uE000"
+## Comments inside a multi-line statement are each held by one private-use character from here
+## up, so a quote or bracket in the comment's prose cannot confuse the classifier.
+const FIRST_COMMENT_STAND_IN_CODE_POINT: int = 0xE100
+const LAST_STAND_IN_CODE_POINT: int = 0xE8FF
 const STATEMENT_TERMINATOR: String = ";"
 ## Never equal to real leading whitespace, so lines compared against it keep their own.
 const UNMATCHABLE_WHITESPACE: String = "\n"
@@ -214,30 +218,66 @@ func _classify_multi_line_statement(
 	has_indented_children: bool,
 	catalog: BetterDotBlocksPaletteCatalog
 ) -> BetterDotBlocksNode:
-	if statement_text.contains(LINE_BREAK_STAND_IN):
+	if _has_stand_in_character(statement_text):
+		return null
+	var inner_comments: PackedStringArray = []
+	var masked_text: String = _mask_inner_comments(statement_text, inner_comments)
+	if masked_text.is_empty():
 		return null
 	var block_node: BetterDotBlocksNode = _classifier.classify_statement(
-		node_id, statement_text.replace("\n", LINE_BREAK_STAND_IN), has_indented_children, catalog
+		node_id, masked_text.replace("\n", LINE_BREAK_STAND_IN), has_indented_children, catalog
 	)
 	if block_node.identity.template_id == BetterDotBlocksPaletteCatalog.TEMPLATE_RAW_CODE:
 		return null
-	if not _restore_line_breaks(block_node):
+	if not _restore_line_breaks(block_node, inner_comments):
 		return null
 	if BetterDotBlocksGdscriptSerializer.format_block_code(block_node) != statement_text:
 		return null
 	return block_node
 
 
-## False when a line break landed outside a text socket, where it could not be written back.
-static func _restore_line_breaks(block_node: BetterDotBlocksNode) -> bool:
+static func _has_stand_in_character(statement_text: String) -> bool:
+	for character_index: int in range(statement_text.length()):
+		var code_point: int = statement_text.unicode_at(character_index)
+		if code_point >= LINE_BREAK_STAND_IN.unicode_at(0) and code_point <= LAST_STAND_IN_CODE_POINT:
+			return true
+	return false
+
+
+## Swaps each comment for its stand-in character, collecting the comment texts in order. Empty
+## when there are more comments than stand-ins.
+static func _mask_inner_comments(statement_text: String, inner_comments: PackedStringArray) -> String:
+	var comment_spans: Array[Vector2i] = find_comment_spans(statement_text)
+	if FIRST_COMMENT_STAND_IN_CODE_POINT + comment_spans.size() > LAST_STAND_IN_CODE_POINT:
+		return ""
+	var masked_text: String = statement_text
+	for span_index: int in range(comment_spans.size() - 1, -1, -1):
+		var comment_span: Vector2i = comment_spans[span_index]
+		var stand_in: String = String.chr(FIRST_COMMENT_STAND_IN_CODE_POINT + span_index)
+		masked_text = masked_text.substr(0, comment_span.x) + stand_in + masked_text.substr(comment_span.y)
+	for comment_span: Vector2i in comment_spans:
+		inner_comments.append(statement_text.substr(comment_span.x, comment_span.y - comment_span.x))
+	return masked_text
+
+
+## False when a line break or comment landed outside a text socket, where it could not be
+## written back.
+static func _restore_line_breaks(block_node: BetterDotBlocksNode, inner_comments: PackedStringArray) -> bool:
 	for label_segment: String in block_node.content.label_segments:
-		if label_segment.contains(LINE_BREAK_STAND_IN):
+		if _has_stand_in_character(label_segment):
 			return false
 	for socket_entry: BetterDotBlocksSocketData in block_node.content.sockets:
-		if socket_entry.has_nested_block() and not _restore_line_breaks(socket_entry.nested_block):
+		if socket_entry.has_nested_block() and not _restore_line_breaks(socket_entry.nested_block, inner_comments):
 			return false
-		socket_entry.current_text = socket_entry.current_text.replace(LINE_BREAK_STAND_IN, "\n")
+		socket_entry.current_text = _restore_stand_ins(socket_entry.current_text, inner_comments)
 	return true
+
+
+static func _restore_stand_ins(socket_text: String, inner_comments: PackedStringArray) -> String:
+	var restored_text: String = socket_text.replace(LINE_BREAK_STAND_IN, "\n")
+	for comment_index: int in range(inner_comments.size()):
+		restored_text = restored_text.replace(String.chr(FIRST_COMMENT_STAND_IN_CODE_POINT + comment_index), inner_comments[comment_index])
+	return restored_text
 
 
 ## Godot ignores comments when it reads indentation, so a comment joins the body of the code
@@ -273,10 +313,46 @@ static func _record_body_indentation(frame: IndentFrame, chunk: LogicalChunk) ->
 ## spanning several physical lines (where a `#` may sit inside brackets) keep their text whole.
 static func split_trailing_comment(statement_text: String) -> PackedStringArray:
 	var whole_statement: PackedStringArray = [statement_text, ""]
-	if statement_text.contains("\n") or statement_text.begins_with("#"):
+	if statement_text.begins_with("#"):
 		return whole_statement
+	if statement_text.contains("\n"):
+		return _split_last_line_comment(statement_text)
 	var code_and_comment: PackedStringArray = _split_statement_terminator(_split_comment_suffix(statement_text))
 	return _split_trailing_whitespace(code_and_comment)
+
+
+## A comment after the closing line of a multi-line statement (`] # Colors per player.`) is the
+## statement's trailing comment, as it would be on a one-line statement.
+static func _split_last_line_comment(statement_text: String) -> PackedStringArray:
+	var whole_statement: PackedStringArray = [statement_text, ""]
+	var comment_spans: Array[Vector2i] = find_comment_spans(statement_text)
+	if comment_spans.is_empty():
+		return whole_statement
+	var last_span: Vector2i = comment_spans.back()
+	if last_span.x < statement_text.rfind("\n"):
+		return whole_statement
+	var code_text: String = statement_text.substr(0, last_span.x).strip_edges(false, true)
+	if code_text.is_empty() or code_text.ends_with("\n"):
+		return whole_statement
+	return PackedStringArray([code_text, statement_text.substr(code_text.length())])
+
+
+## Start and end (exclusive) of every comment outside strings; each runs to its line's end, so
+## quotes inside a comment's prose do not open strings.
+static func find_comment_spans(statement_text: String) -> Array[Vector2i]:
+	var comment_spans: Array[Vector2i] = []
+	var active_quote: String = ""
+	var character_index: int = 0
+	while character_index < statement_text.length():
+		active_quote = BetterDotBlocksGdscriptClassifier._advance_quote_state(statement_text, character_index, active_quote)
+		if active_quote.is_empty() and statement_text[character_index] == COMMENT_PREFIX:
+			var line_end_index: int = statement_text.find("\n", character_index)
+			if line_end_index == -1:
+				line_end_index = statement_text.length()
+			comment_spans.append(Vector2i(character_index, line_end_index))
+			character_index = line_end_index
+		character_index += 1
+	return comment_spans
 
 
 ## Spaces left after the code (common in hand-edited files) ride along with the trailing text, so
