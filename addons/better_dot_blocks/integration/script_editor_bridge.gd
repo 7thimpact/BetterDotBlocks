@@ -24,6 +24,7 @@ class MountedBridgeControls extends RefCounted:
 	var swap_mode_button: Button = null
 	var workspace_view: BetterDotBlocksWorkspaceView = null
 	var transition_animator: BetterDotBlocksTransitionAnimator = null
+	var error_monitor: BetterDotBlocksScriptErrorMonitor = null
 
 
 class LiveEditorSignalSources extends RefCounted:
@@ -87,6 +88,7 @@ func attach_to_editor_containers(
 	)
 	_mount_toolbar_controls()
 	_mount_workspace_view()
+	_mount_error_monitor()
 	_mount_transition_animator()
 	refresh_editor_theme_and_scale()
 	_connect_editor_signals()
@@ -140,9 +142,11 @@ func flush_blocks_to_code_edit() -> void:
 	var serialized_source: String = _gdscript_adapter.serialize_blocks_into_source(
 		document_state.root_blocks
 	)
-	BetterDotBlocksCodeEditPatcher.apply_source_text(_bound_code_edit, serialized_source)
+	var has_patched_text: bool = BetterDotBlocksCodeEditPatcher.apply_source_text(_bound_code_edit, serialized_source)
 	_workspace_state.mode.has_unsynced_block_changes = false
 	_is_synchronizing_code = false
+	if has_patched_text and is_instance_valid(_mounted.error_monitor):
+		_mounted.error_monitor.request_validation()
 
 
 func reload_blocks_from_active_script() -> void:
@@ -154,6 +158,7 @@ func reload_blocks_from_active_script() -> void:
 		return
 
 	_bound_code_edit = active_code_edit
+	_bind_error_monitor()
 	var source_code: String = _extract_active_source_code(active_code_edit, active_script)
 	var parsed_blocks: Array[BetterDotBlocksNode] = _gdscript_adapter.parse_source_into_blocks(
 		source_code,
@@ -181,6 +186,10 @@ func get_theme_detector() -> BetterDotBlocksThemeDetector:
 	return _theme_detector
 
 
+func get_error_monitor() -> BetterDotBlocksScriptErrorMonitor:
+	return _mounted.error_monitor
+
+
 func detach_from_script_editor() -> void:
 	_complete_active_transition_immediately()
 	if _has_unsynced_block_changes():
@@ -194,12 +203,15 @@ func detach_from_script_editor() -> void:
 		_workspace_state.mode.is_block_view = false
 		_workspace_state.mode.is_transition_animating = false
 
+	if is_instance_valid(_mounted.error_monitor):
+		_mounted.error_monitor.unbind_code_edit()
 	_remove_and_free_control(_mounted.transition_animator)
 	_remove_and_free_control(_mounted.workspace_view)
 	_remove_and_free_control(_mounted.swap_mode_button)
 	_remove_and_free_control(_mounted.toolbar_separator)
 
 	_mounted.transition_animator = null
+	_mounted.error_monitor = null
 	_mounted.workspace_view = null
 	_mounted.swap_mode_button = null
 	_mounted.toolbar_separator = null
@@ -366,6 +378,16 @@ func _refresh_active_tab_metadata() -> void:
 	)
 	_workspace_state.mode.can_toggle_active_tab = can_toggle_tab
 	_bound_code_edit = active_code_edit if can_toggle_tab else null
+	_bind_error_monitor()
+
+
+## Rebinding also re-reads the report, so errors introduced in text view show on Freeze.
+func _bind_error_monitor() -> void:
+	var error_monitor: BetterDotBlocksScriptErrorMonitor = _mounted.error_monitor
+	if not is_instance_valid(error_monitor):
+		return
+	error_monitor.bind_code_edit(_bound_code_edit)
+	error_monitor.read_report_now()
 
 
 func _apply_panel_visibility(is_showing_blocks: bool) -> void:
@@ -511,6 +533,14 @@ func _mount_workspace_view() -> void:
 	workspace_view.initialize_workspace(_workspace_state, _palette_catalog)
 
 
+## The monitor lives under the workspace view so it is freed with it on detach.
+func _mount_error_monitor() -> void:
+	var error_monitor: BetterDotBlocksScriptErrorMonitor = BetterDotBlocksScriptErrorMonitor.new()
+	error_monitor.report_changed.connect(_on_script_error_report_changed)
+	_mounted.workspace_view.add_child(error_monitor)
+	_mounted.error_monitor = error_monitor
+
+
 ## The animator is a top-level overlay, so the split container never lays it out
 ## and both real views keep their exact geometry underneath it.
 func _mount_transition_animator() -> void:
@@ -609,6 +639,12 @@ func _on_swap_mode_button_pressed() -> void:
 
 func _on_editor_theme_or_settings_changed() -> void:
 	refresh_editor_theme_and_scale()
+
+
+func _on_script_error_report_changed(report: BetterDotBlocksScriptErrorReport) -> void:
+	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
+	if is_instance_valid(workspace_view):
+		workspace_view.display_script_error_report(report)
 
 
 func _on_workspace_blocks_modified() -> void:

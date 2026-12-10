@@ -204,6 +204,11 @@ func collect_visible_transition_snapshots(maximum_snapshot_count: int) -> Array[
 	return _controls.canvas_panel.collect_visible_transition_snapshots(maximum_snapshot_count)
 
 
+func display_script_error_report(report: BetterDotBlocksScriptErrorReport) -> void:
+	if _controls.canvas_panel != null:
+		_controls.canvas_panel.display_script_error_report(report)
+
+
 func scroll_canvas_to_line_number(line_number: int) -> void:
 	if _controls.canvas_panel != null:
 		_controls.canvas_panel.scroll_to_line_number(line_number)
