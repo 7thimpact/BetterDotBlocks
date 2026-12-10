@@ -28,13 +28,8 @@ const KEYWORD_AWAIT_PREFIX: String = "await "
 const KEYWORD_EXTENDS_PREFIX: String = "extends "
 const KEYWORD_CLASS_NAME_PREFIX: String = "class_name "
 
-const KEYWORD_EXPORT_VAR_PREFIX: String = "@export var "
-const KEYWORD_VAR_PREFIX: String = "var "
-const KEYWORD_CONST_PREFIX: String = "const "
-
 const TEMPLATE_AWAIT_ID: String = "control_await"
 const TEMPLATE_PUSH_ERROR_ID: String = "push_error_message"
-const TEMPLATE_INFERRED_VARIABLE_ID: String = "declare_inferred_variable"
 const TEMPLATE_CHAINED_CALL_ID: String = "chained_call_statement"
 
 const COMPOUND_ASSIGNMENT_ADD: String = "+="
@@ -47,10 +42,11 @@ const TEMPLATE_COMPOUND_SUBTRACT_ID: String = "compound_assign_subtract"
 const TEMPLATE_COMPOUND_MULTIPLY_ID: String = "compound_assign_multiply"
 const TEMPLATE_COMPOUND_DIVIDE_ID: String = "compound_assign_divide"
 
-const INFERRED_OPERATOR_SYMBOL: String = ":="
-const PADDED_INFERRED_SEPARATOR: String = " := "
-const COMPACT_INFERRED_SEPARATOR: String = ":= "
 const PADDED_ASSIGNMENT_SEPARATOR: String = " = "
+const DECLARATION_LIKE_PREFIXES: Array[String] = ["var ", "const ", "static ", "@"]
+
+
+var _declaration_classifier: BetterDotBlocksDeclarationClassifier = BetterDotBlocksDeclarationClassifier.new()
 
 
 class OperatorMatch extends RefCounted:
@@ -84,13 +80,16 @@ func classify_statement(
 	if keyword_match != null:
 		return keyword_match
 
-	var declaration_match: BetterDotBlocksNode = _try_classify_declaration(
+	var declaration_match: BetterDotBlocksNode = _declaration_classifier.try_classify_declaration(
 		assigned_node_id,
-		statement_text,
-		catalog
+		statement_text
 	)
 	if declaration_match != null:
 		return declaration_match
+	# A declaration the block cannot represent (such as one with a setter) must not be mistaken
+	# for an assignment whose target is "var name".
+	if _begins_like_declaration(statement_text):
+		return _build_raw_node(assigned_node_id, statement_text, false, catalog)
 
 	var call_or_assign_match: BetterDotBlocksNode = _try_classify_call_or_assignment(
 		assigned_node_id,
@@ -101,6 +100,13 @@ func classify_statement(
 		return call_or_assign_match
 
 	return _build_raw_node(assigned_node_id, statement_text, false, catalog)
+
+
+func _begins_like_declaration(statement_text: String) -> bool:
+	for declaration_prefix: String in DECLARATION_LIKE_PREFIXES:
+		if statement_text.begins_with(declaration_prefix):
+			return true
+	return false
 
 
 func _classify_comment(
@@ -318,171 +324,6 @@ func _build_await_node(
 		BetterDotBlocksSocketData.new("socket_0", "signal_or_coroutine", awaited_expression),
 	]
 	return await_node
-
-
-func _try_classify_declaration(
-	assigned_node_id: int,
-	statement_text: String,
-	catalog: BetterDotBlocksPaletteCatalog
-) -> BetterDotBlocksNode:
-	if statement_text.begins_with(KEYWORD_EXPORT_VAR_PREFIX):
-		return _parse_variable_body(
-			assigned_node_id,
-			statement_text.substr(KEYWORD_EXPORT_VAR_PREFIX.length()),
-			KEYWORD_EXPORT_VAR_PREFIX,
-			BetterDotBlocksPaletteCatalog.TEMPLATE_EXPORT_VAR,
-			catalog
-		)
-	if statement_text.begins_with(KEYWORD_VAR_PREFIX):
-		return _parse_variable_body(
-			assigned_node_id,
-			statement_text.substr(KEYWORD_VAR_PREFIX.length()),
-			KEYWORD_VAR_PREFIX,
-			BetterDotBlocksPaletteCatalog.TEMPLATE_VAR_DECLARE,
-			catalog
-		)
-	if statement_text.begins_with(KEYWORD_CONST_PREFIX):
-		return _parse_variable_body(
-			assigned_node_id,
-			statement_text.substr(KEYWORD_CONST_PREFIX.length()),
-			KEYWORD_CONST_PREFIX,
-			BetterDotBlocksPaletteCatalog.TEMPLATE_CONST_DECLARE,
-			catalog
-		)
-	return null
-
-
-func _parse_variable_body(
-	assigned_node_id: int,
-	declaration_body: String,
-	keyword_prefix: String,
-	untyped_template_id: String,
-	catalog: BetterDotBlocksPaletteCatalog
-) -> BetterDotBlocksNode:
-	var inferred_node: BetterDotBlocksNode = _try_parse_inferred_declaration(
-		assigned_node_id,
-		declaration_body,
-		keyword_prefix
-	)
-	if inferred_node != null:
-		return inferred_node
-
-	var equals_index: int = _find_top_level_assignment_index(declaration_body)
-	if equals_index <= 0:
-		return null
-	var left_side: String = declaration_body.substr(0, equals_index).strip_edges()
-	var right_side: String = declaration_body.substr(equals_index + 1).strip_edges()
-	var colon_index: int = left_side.find(":")
-	if colon_index < 0:
-		if left_side + PADDED_ASSIGNMENT_SEPARATOR + right_side != declaration_body:
-			return null
-		return _instantiate_with_values(
-			assigned_node_id,
-			untyped_template_id,
-			[left_side, right_side],
-			catalog
-		)
-
-	var variable_name: String = left_side.substr(0, colon_index).strip_edges()
-	var explicit_type: String = left_side.substr(colon_index + 1).strip_edges()
-	if explicit_type.is_empty():
-		return null
-	var reconstructed_typed: String = variable_name + ": " + explicit_type + PADDED_ASSIGNMENT_SEPARATOR + right_side
-	if reconstructed_typed != declaration_body:
-		return null
-	return _build_typed_declaration_node(
-		assigned_node_id,
-		keyword_prefix,
-		variable_name,
-		explicit_type,
-		right_side
-	)
-
-
-func _try_parse_inferred_declaration(
-	assigned_node_id: int,
-	declaration_body: String,
-	keyword_prefix: String
-) -> BetterDotBlocksNode:
-	var inferred_index: int = _find_top_level_inferred_index(declaration_body)
-	if inferred_index <= 0:
-		return null
-	var variable_name: String = declaration_body.substr(0, inferred_index).strip_edges()
-	var initial_value: String = declaration_body.substr(
-		inferred_index + INFERRED_OPERATOR_SYMBOL.length()
-	).strip_edges()
-	if not _is_simple_identifier(variable_name) or initial_value.is_empty():
-		return null
-
-	var inferred_separator: String = _resolve_inferred_separator(
-		declaration_body,
-		variable_name,
-		initial_value
-	)
-	if inferred_separator.is_empty():
-		return null
-	return _build_inferred_declaration_node(
-		assigned_node_id,
-		keyword_prefix,
-		inferred_separator,
-		variable_name,
-		initial_value
-	)
-
-
-func _resolve_inferred_separator(
-	declaration_body: String,
-	variable_name: String,
-	initial_value: String
-) -> String:
-	if variable_name + PADDED_INFERRED_SEPARATOR + initial_value == declaration_body:
-		return PADDED_INFERRED_SEPARATOR
-	if variable_name + COMPACT_INFERRED_SEPARATOR + initial_value == declaration_body:
-		return COMPACT_INFERRED_SEPARATOR
-	return ""
-
-
-func _build_inferred_declaration_node(
-	assigned_node_id: int,
-	keyword_prefix: String,
-	inferred_separator: String,
-	variable_name: String,
-	initial_value: String
-) -> BetterDotBlocksNode:
-	var declaration_node: BetterDotBlocksNode = BetterDotBlocksNode.new()
-	declaration_node.identity.node_id = assigned_node_id
-	declaration_node.identity.template_id = TEMPLATE_INFERRED_VARIABLE_ID
-	declaration_node.identity.category_id = BetterDotBlocksPaletteCatalog.CATEGORY_VARIABLES
-	declaration_node.content.shape_kind = BetterDotBlocksTemplate.ShapeKind.STATEMENT
-	declaration_node.content.label_segments = [keyword_prefix, inferred_separator, ""]
-	declaration_node.content.code_pattern = keyword_prefix + "{0}" + inferred_separator + "{1}"
-	declaration_node.content.sockets = [
-		BetterDotBlocksSocketData.new("socket_0", "name", variable_name),
-		BetterDotBlocksSocketData.new("socket_1", "value", initial_value),
-	]
-	return declaration_node
-
-
-func _build_typed_declaration_node(
-	assigned_node_id: int,
-	keyword_prefix: String,
-	variable_name: String,
-	explicit_type: String,
-	initial_value: String
-) -> BetterDotBlocksNode:
-	var declaration_node: BetterDotBlocksNode = BetterDotBlocksNode.new()
-	declaration_node.identity.node_id = assigned_node_id
-	declaration_node.identity.template_id = BetterDotBlocksPaletteCatalog.TEMPLATE_VAR_TYPED
-	declaration_node.identity.category_id = BetterDotBlocksPaletteCatalog.CATEGORY_VARIABLES
-	declaration_node.content.shape_kind = BetterDotBlocksTemplate.ShapeKind.STATEMENT
-	declaration_node.content.label_segments = [keyword_prefix, ": ", " = ", ""]
-	declaration_node.content.code_pattern = keyword_prefix + "{0}: {1} = {2}"
-	declaration_node.content.sockets = [
-		BetterDotBlocksSocketData.new("socket_0", "name", variable_name),
-		BetterDotBlocksSocketData.new("socket_1", "Type", explicit_type),
-		BetterDotBlocksSocketData.new("socket_2", "value", initial_value),
-	]
-	return declaration_node
 
 
 func _try_classify_call_or_assignment(
@@ -731,34 +572,6 @@ func _build_raw_node(
 		raw_node.content.shape_kind = BetterDotBlocksTemplate.ShapeKind.COMPOUND_INDENT
 		raw_node.structure.has_indent_body = true
 	return raw_node
-
-
-func _find_top_level_inferred_index(expression_text: String) -> int:
-	var nesting_depth: int = 0
-	var active_quote: String = ""
-	var text_length: int = expression_text.length()
-	for character_index in range(text_length):
-		var next_quote: String = _advance_quote_state(expression_text, character_index, active_quote)
-		var was_inside_quote: bool = not active_quote.is_empty() or not next_quote.is_empty()
-		active_quote = next_quote
-		if was_inside_quote:
-			continue
-		var current_character: String = expression_text[character_index]
-		nesting_depth += _bracket_delta(current_character)
-		if nesting_depth == 0 and _is_inferred_operator_at(expression_text, character_index):
-			return character_index
-	return -1
-
-
-func _is_inferred_operator_at(expression_text: String, character_index: int) -> bool:
-	if character_index + 1 >= expression_text.length():
-		return false
-	if expression_text.substr(character_index, 2) != INFERRED_OPERATOR_SYMBOL:
-		return false
-	var after_index: int = character_index + 2
-	if after_index >= expression_text.length():
-		return true
-	return expression_text[after_index] != "="
 
 
 func _find_top_level_assignment_index(expression_text: String) -> int:

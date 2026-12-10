@@ -24,6 +24,7 @@ class ParseResult extends RefCounted:
 
 var _classifier: BetterDotBlocksGdscriptClassifier = BetterDotBlocksGdscriptClassifier.new()
 var _serializer: BetterDotBlocksGdscriptSerializer = BetterDotBlocksGdscriptSerializer.new()
+var _socket_expander: BetterDotBlocksSocketExpander = BetterDotBlocksSocketExpander.new()
 
 
 func parse_source(
@@ -121,6 +122,7 @@ func _build_block_hierarchy(
 			has_indented_children,
 			catalog
 		)
+		result.highest_node_id = _socket_expander.expand_statement_sockets(block_node, result.highest_node_id)
 		active_target.append(block_node)
 		if block_node.structure.has_indent_body:
 			_push_child_frame(frame_stack, chunk.indentation_columns, block_node)

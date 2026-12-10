@@ -21,6 +21,15 @@ class LocatedBlockParent extends RefCounted:
 	var parent_container_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
 
 
+## Where a nested value block sits: the block owning the socket and the socket's index.
+class LocatedSocket extends RefCounted:
+	var owner_node: BetterDotBlocksNode = null
+	var socket_index: int = -1
+
+	func get_socket() -> BetterDotBlocksSocketData:
+		return owner_node.content.sockets[socket_index]
+
+
 func insert_template_into_workspace(
 	workspace: BetterDotBlocksWorkspaceState,
 	template: BetterDotBlocksTemplate,
@@ -103,7 +112,7 @@ func relocate_existing_node(
 		BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
 	)
 	if source_location == null:
-		return false
+		return _move_socket_block_to_line(workspace, dragged_node, target_container_node_id, target_insertion_index)
 
 	var destination_list: Array[BetterDotBlocksNode] = _resolve_insertion_list(
 		workspace.document.root_blocks,
@@ -133,10 +142,25 @@ func drop_template_into_socket(
 ) -> bool:
 	if workspace == null or template == null:
 		return false
+	if _is_nestable_value_template(template):
+		if _find_socket_owner(workspace, target_node_id, target_socket_index) == null:
+			return false
+		var value_block: BetterDotBlocksNode = BetterDotBlocksNode.create_from_template(
+			workspace.allocate_node_id(),
+			template
+		)
+		return _nest_into_socket(workspace, target_node_id, target_socket_index, value_block)
 	var expression_text: String = format_template_code(template)
 	if not can_serve_as_socket_expression(expression_text):
 		return false
 	return update_socket_value(workspace, target_node_id, target_socket_index, expression_text)
+
+
+# Multi-line YAML expansions describe several lines, so they can only ever fill a socket as text.
+func _is_nestable_value_template(template: BetterDotBlocksTemplate) -> bool:
+	if template.identity.shape_kind != BetterDotBlocksTemplate.ShapeKind.VALUE_EXPRESSION:
+		return false
+	return template.format.multiline_expansion_source.is_empty()
 
 
 static func format_template_code(template: BetterDotBlocksTemplate) -> String:
@@ -168,6 +192,9 @@ static func _strip_string_literals(code_text: String) -> String:
 	return string_pattern.sub(code_text, "\"\"", true)
 
 
+## Moves a block into another block's socket as a nested value block. Statement blocks whose
+## code is an expression (such as a call) are re-parsed into value blocks, or fill the socket as
+## text when they are a single leaf such as `is_on_floor()`.
 func drop_existing_node_into_socket(
 	workspace: BetterDotBlocksWorkspaceState,
 	dragged_node_id: int,
@@ -176,20 +203,103 @@ func drop_existing_node_into_socket(
 ) -> bool:
 	if workspace == null or dragged_node_id == target_node_id:
 		return false
-	var dragged_node: BetterDotBlocksNode = find_node_by_id(
-		workspace.document.root_blocks,
-		dragged_node_id
-	)
+	var dragged_node: BetterDotBlocksNode = find_node_by_id(workspace.document.root_blocks, dragged_node_id)
 	if dragged_node == null or dragged_node.structure.has_indent_body:
 		return false
 	if _contains_descendant_id(dragged_node, target_node_id):
 		return false
+	var target_owner: BetterDotBlocksNode = _find_socket_owner(workspace, target_node_id, target_socket_index)
+	if target_owner == null or target_owner.content.sockets[target_socket_index].nested_block == dragged_node:
+		return false
 	var expression_text: String = BetterDotBlocksGdscriptSerializer.format_block_code(dragged_node)
 	if not can_serve_as_socket_expression(expression_text):
 		return false
-	if not update_socket_value(workspace, target_node_id, target_socket_index, expression_text):
+	var value_block: BetterDotBlocksNode = _resolve_socket_value_block(workspace, dragged_node, expression_text)
+	_detach_node(workspace, dragged_node_id)
+	if value_block == null:
+		return update_socket_value(workspace, target_node_id, target_socket_index, expression_text)
+	_nest_into_socket(workspace, target_node_id, target_socket_index, value_block)
+	workspace.document.selected_node_id = value_block.identity.node_id
+	return true
+
+
+## Nullable: the dragged value block itself, a value block parsed from a statement's code, or
+## null when that code is a single leaf that can only fill the socket as text.
+func _resolve_socket_value_block(
+	workspace: BetterDotBlocksWorkspaceState,
+	dragged_node: BetterDotBlocksNode,
+	expression_text: String
+) -> BetterDotBlocksNode:
+	if dragged_node.content.shape_kind == BetterDotBlocksTemplate.ShapeKind.VALUE_EXPRESSION:
+		return dragged_node
+	var id_sequence: BetterDotBlocksExpressionParser.NodeIdSequence = (
+		BetterDotBlocksExpressionParser.NodeIdSequence.new(workspace.document.next_node_id - 1)
+	)
+	var parsed_block: BetterDotBlocksNode = BetterDotBlocksExpressionParser.new().parse_expression(
+		expression_text,
+		id_sequence
+	)
+	workspace.document.next_node_id = id_sequence.last_allocated_node_id + 1
+	return parsed_block
+
+
+## Parenthesises the block when the surrounding operator would otherwise regroup it.
+func _nest_into_socket(
+	workspace: BetterDotBlocksWorkspaceState,
+	target_node_id: int,
+	target_socket_index: int,
+	value_block: BetterDotBlocksNode
+) -> bool:
+	var target_owner: BetterDotBlocksNode = _find_socket_owner(workspace, target_node_id, target_socket_index)
+	if target_owner == null:
 		return false
-	delete_node_by_id(workspace, dragged_node_id)
+	if BetterDotBlocksExpressionParser.needs_parentheses_in_socket(value_block, target_owner, target_socket_index):
+		BetterDotBlocksExpressionParser.wrap_block_in_parentheses(value_block)
+	target_owner.content.sockets[target_socket_index].nest_block(value_block)
+	workspace.mode.has_unsynced_block_changes = true
+	return true
+
+
+## Nullable: the block owning socket_index, or null when the block or socket does not exist.
+func _find_socket_owner(
+	workspace: BetterDotBlocksWorkspaceState,
+	owner_node_id: int,
+	socket_index: int
+) -> BetterDotBlocksNode:
+	var owner_node: BetterDotBlocksNode = find_node_by_id(workspace.document.root_blocks, owner_node_id)
+	if owner_node == null or socket_index < 0 or socket_index >= owner_node.content.sockets.size():
+		return null
+	return owner_node
+
+
+## Takes a block out of its line list or socket; an emptied socket becomes editable text again.
+func _detach_node(workspace: BetterDotBlocksWorkspaceState, node_id: int) -> bool:
+	if _remove_from_list_recursive(workspace.document.root_blocks, node_id):
+		return true
+	var located_socket: LocatedSocket = locate_socket_holding(workspace.document.root_blocks, node_id)
+	if located_socket == null:
+		return false
+	located_socket.get_socket().clear_nested_block()
+	return true
+
+
+func _move_socket_block_to_line(
+	workspace: BetterDotBlocksWorkspaceState,
+	dragged_node: BetterDotBlocksNode,
+	target_container_node_id: int,
+	target_insertion_index: int
+) -> bool:
+	if not _detach_node(workspace, dragged_node.identity.node_id):
+		return false
+	var destination_list: Array[BetterDotBlocksNode] = _resolve_insertion_list(
+		workspace.document.root_blocks,
+		target_container_node_id
+	)
+	_remove_single_placeholder_pass(destination_list, target_container_node_id)
+	var requested_index: int = destination_list.size() if target_insertion_index < 0 else target_insertion_index
+	destination_list.insert(clampi(requested_index, 0, destination_list.size()), dragged_node)
+	workspace.document.selected_node_id = dragged_node.identity.node_id
+	workspace.mode.has_unsynced_block_changes = true
 	return true
 
 
@@ -231,6 +341,7 @@ func update_socket_value(
 		return false
 
 	var target_socket: BetterDotBlocksSocketData = sockets[socket_index]
+	target_socket.nested_block = null
 	target_socket.current_text = updated_text
 	workspace.mode.has_unsynced_block_changes = true
 	return true
@@ -240,11 +351,7 @@ func delete_node_by_id(
 	workspace: BetterDotBlocksWorkspaceState,
 	target_node_id: int
 ) -> bool:
-	var was_deleted: bool = _remove_from_list_recursive(
-		workspace.document.root_blocks,
-		target_node_id
-	)
-	if not was_deleted:
+	if not _detach_node(workspace, target_node_id):
 		return false
 
 	if workspace.document.selected_container_node_id == target_node_id:
@@ -257,22 +364,65 @@ func delete_node_by_id(
 	return true
 
 
+## Searches line blocks, their bodies, and value blocks nested in sockets at any depth.
 func find_node_by_id(
 	blocks: Array[BetterDotBlocksNode],
 	target_node_id: int
 ) -> BetterDotBlocksNode:
 	for block_node: BetterDotBlocksNode in blocks:
-		if block_node.identity.node_id == target_node_id:
-			return block_node
-		if not block_node.structure.has_indent_body:
-			continue
-		var nested_match: BetterDotBlocksNode = find_node_by_id(
-			block_node.structure.child_blocks,
-			target_node_id
-		)
-		if nested_match != null:
-			return nested_match
+		var found_node: BetterDotBlocksNode = _find_in_block(block_node, target_node_id)
+		if found_node != null:
+			return found_node
 	return null
+
+
+func _find_in_block(block_node: BetterDotBlocksNode, target_node_id: int) -> BetterDotBlocksNode:
+	if block_node.identity.node_id == target_node_id:
+		return block_node
+	for socket_entry: BetterDotBlocksSocketData in block_node.content.sockets:
+		var found_in_socket: BetterDotBlocksNode = _find_in_socket(socket_entry, target_node_id)
+		if found_in_socket != null:
+			return found_in_socket
+	if not block_node.structure.has_indent_body:
+		return null
+	return find_node_by_id(block_node.structure.child_blocks, target_node_id)
+
+
+func _find_in_socket(socket_entry: BetterDotBlocksSocketData, target_node_id: int) -> BetterDotBlocksNode:
+	if not socket_entry.has_nested_block():
+		return null
+	return _find_in_block(socket_entry.nested_block, target_node_id)
+
+
+## Nullable: the socket holding the nested block with nested_node_id, or null for line blocks.
+func locate_socket_holding(blocks: Array[BetterDotBlocksNode], nested_node_id: int) -> LocatedSocket:
+	for block_node: BetterDotBlocksNode in blocks:
+		var located_socket: LocatedSocket = _locate_socket_in_block(block_node, nested_node_id)
+		if located_socket != null:
+			return located_socket
+	return null
+
+
+func _locate_socket_in_block(block_node: BetterDotBlocksNode, nested_node_id: int) -> LocatedSocket:
+	for socket_index: int in range(block_node.content.sockets.size()):
+		var located_socket: LocatedSocket = _locate_socket_at(block_node, socket_index, nested_node_id)
+		if located_socket != null:
+			return located_socket
+	if not block_node.structure.has_indent_body:
+		return null
+	return locate_socket_holding(block_node.structure.child_blocks, nested_node_id)
+
+
+func _locate_socket_at(owner_node: BetterDotBlocksNode, socket_index: int, nested_node_id: int) -> LocatedSocket:
+	var socket_entry: BetterDotBlocksSocketData = owner_node.content.sockets[socket_index]
+	if not socket_entry.has_nested_block():
+		return null
+	if socket_entry.nested_block.identity.node_id != nested_node_id:
+		return _locate_socket_in_block(socket_entry.nested_block, nested_node_id)
+	var located_socket: LocatedSocket = LocatedSocket.new()
+	located_socket.owner_node = owner_node
+	located_socket.socket_index = socket_index
+	return located_socket
 
 
 func _materialize_template_nodes(
@@ -341,12 +491,13 @@ func _compute_adjusted_relocation_index(
 	return effective_index
 
 
+## Covers body children and socket-nested blocks, so no block is ever dropped into itself.
 func _contains_descendant_id(root_node: BetterDotBlocksNode, candidate_id: int) -> bool:
 	if candidate_id == BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID:
 		return false
-	if not root_node.structure.has_indent_body:
+	if candidate_id == root_node.identity.node_id:
 		return false
-	return find_node_by_id(root_node.structure.child_blocks, candidate_id) != null
+	return _find_in_block(root_node, candidate_id) != null
 
 
 func _locate_parent_list(
@@ -386,10 +537,11 @@ func _clone_node_recursive(
 	var original_content: BetterDotBlocksNode.BlockNodeContent = original_node.content
 	var cloned_content: BetterDotBlocksNode.BlockNodeContent = cloned_node.content
 	cloned_content.shape_kind = original_content.shape_kind
+	cloned_content.value_kind = original_content.value_kind
 	cloned_content.label_segments = original_content.label_segments.duplicate()
 	cloned_content.code_pattern = original_content.code_pattern
 	for original_socket: BetterDotBlocksSocketData in original_content.sockets:
-		cloned_content.sockets.append(original_socket.duplicate_socket())
+		cloned_content.sockets.append(_clone_socket(workspace, original_socket))
 
 	var original_structure: BetterDotBlocksNode.BlockNodeStructure = original_node.structure
 	var cloned_structure: BetterDotBlocksNode.BlockNodeStructure = cloned_node.structure
@@ -398,6 +550,16 @@ func _clone_node_recursive(
 	for child_node: BetterDotBlocksNode in original_structure.child_blocks:
 		cloned_structure.child_blocks.append(_clone_node_recursive(workspace, child_node))
 	return cloned_node
+
+
+func _clone_socket(
+	workspace: BetterDotBlocksWorkspaceState,
+	original_socket: BetterDotBlocksSocketData
+) -> BetterDotBlocksSocketData:
+	var cloned_socket: BetterDotBlocksSocketData = original_socket.duplicate_socket()
+	if original_socket.has_nested_block():
+		cloned_socket.nest_block(_clone_node_recursive(workspace, original_socket.nested_block))
+	return cloned_socket
 
 
 func _resolve_insertion_list(

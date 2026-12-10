@@ -37,11 +37,31 @@ const TEMPLATE_LESS_THAN: String = "logic_less_than"
 const TEMPLATE_AND: String = "logic_and"
 const TEMPLATE_OR: String = "logic_or"
 const TEMPLATE_NOT: String = "logic_not"
+const TEMPLATE_GREATER_OR_EQUAL: String = "logic_greater_or_equal"
+const TEMPLATE_LESS_OR_EQUAL: String = "logic_less_or_equal"
+const TEMPLATE_IN: String = "logic_in"
+const TEMPLATE_NOT_IN: String = "logic_not_in"
+const TEMPLATE_IS: String = "logic_is"
+const TEMPLATE_IS_NOT: String = "logic_is_not"
+## Every logic template id starts with this, which is how bool-producing blocks are recognized.
+const LOGIC_TEMPLATE_PREFIX: String = "logic_"
 
 const TEMPLATE_ADD: String = "operator_add"
 const TEMPLATE_SUBTRACT: String = "operator_subtract"
 const TEMPLATE_MULTIPLY: String = "operator_multiply"
 const TEMPLATE_DIVIDE: String = "operator_divide"
+const TEMPLATE_MODULO: String = "operator_modulo"
+const TEMPLATE_POWER: String = "operator_power"
+const TEMPLATE_NEGATE: String = "operator_negate"
+const TEMPLATE_POSITIVE: String = "operator_positive"
+const TEMPLATE_BITWISE_AND: String = "operator_bitwise_and"
+const TEMPLATE_BITWISE_OR: String = "operator_bitwise_or"
+const TEMPLATE_BITWISE_XOR: String = "operator_bitwise_xor"
+const TEMPLATE_BITWISE_NOT: String = "operator_bitwise_not"
+const TEMPLATE_SHIFT_LEFT: String = "operator_shift_left"
+const TEMPLATE_SHIFT_RIGHT: String = "operator_shift_right"
+const TEMPLATE_GROUP: String = "operator_group"
+const TEMPLATE_CALL_EXPRESSION: String = "call_expression"
 
 const TEMPLATE_IF: String = "control_if"
 const TEMPLATE_ELIF: String = "control_elif"
@@ -249,9 +269,15 @@ func _register_logic_templates() -> void:
 	_register_value(TEMPLATE_NOT_EQUALS, CATEGORY_LOGIC, ["", " != ", ""], ["left", "right"], "{0} != {1}")
 	_register_value(TEMPLATE_GREATER_THAN, CATEGORY_LOGIC, ["", " > ", ""], ["score", "0"], "{0} > {1}")
 	_register_value(TEMPLATE_LESS_THAN, CATEGORY_LOGIC, ["", " < ", ""], ["health", "10"], "{0} < {1}")
+	_register_value(TEMPLATE_GREATER_OR_EQUAL, CATEGORY_LOGIC, ["", " >= ", ""], ["score", "10"], "{0} >= {1}")
+	_register_value(TEMPLATE_LESS_OR_EQUAL, CATEGORY_LOGIC, ["", " <= ", ""], ["health", "0"], "{0} <= {1}")
 	_register_value(TEMPLATE_AND, CATEGORY_LOGIC, ["", " and ", ""], ["is_ready", "is_active"], "{0} and {1}")
 	_register_value(TEMPLATE_OR, CATEGORY_LOGIC, ["", " or ", ""], ["is_jumping", "is_falling"], "{0} or {1}")
 	_register_value(TEMPLATE_NOT, CATEGORY_LOGIC, ["not ", ""], ["is_paused"], "not {0}")
+	_register_value(TEMPLATE_IN, CATEGORY_LOGIC, ["", " in ", ""], ["item", "items"], "{0} in {1}")
+	_register_value(TEMPLATE_IS, CATEGORY_LOGIC, ["", " is ", ""], ["body", "CharacterBody2D"], "{0} is {1}")
+	_register_hidden_value(TEMPLATE_NOT_IN, CATEGORY_LOGIC, ["", " not in ", ""], ["item", "items"], "{0} not in {1}")
+	_register_hidden_value(TEMPLATE_IS_NOT, CATEGORY_LOGIC, ["", " is not ", ""], ["body", "Node2D"], "{0} is not {1}")
 
 
 func _register_operator_templates() -> void:
@@ -259,6 +285,18 @@ func _register_operator_templates() -> void:
 	_register_value(TEMPLATE_SUBTRACT, CATEGORY_OPERATORS, ["", " - ", ""], ["first", "second"], "{0} - {1}")
 	_register_value(TEMPLATE_MULTIPLY, CATEGORY_OPERATORS, ["", " * ", ""], ["speed", "delta_seconds"], "{0} * {1}")
 	_register_value(TEMPLATE_DIVIDE, CATEGORY_OPERATORS, ["", " / ", ""], ["total", "count"], "{0} / {1}")
+	_register_value(TEMPLATE_MODULO, CATEGORY_OPERATORS, ["", " % ", ""], ["frame_count", "2"], "{0} % {1}")
+	_register_value(TEMPLATE_POWER, CATEGORY_OPERATORS, ["", " ** ", ""], ["base", "2"], "{0} ** {1}")
+	_register_value(TEMPLATE_NEGATE, CATEGORY_OPERATORS, ["-", ""], ["speed"], "-{0}")
+	_register_value(TEMPLATE_GROUP, CATEGORY_OPERATORS, ["(", ")"], ["value"], "({0})")
+	_register_value(TEMPLATE_CALL_EXPRESSION, CATEGORY_FUNCTIONS, ["", "(", ")"], ["absf", "value"], "{0}({1})")
+	_register_hidden_value(TEMPLATE_POSITIVE, CATEGORY_OPERATORS, ["+", ""], ["value"], "+{0}")
+	_register_hidden_value(TEMPLATE_BITWISE_AND, CATEGORY_OPERATORS, ["", " & ", ""], ["flags", "mask"], "{0} & {1}")
+	_register_hidden_value(TEMPLATE_BITWISE_OR, CATEGORY_OPERATORS, ["", " | ", ""], ["flags", "mask"], "{0} | {1}")
+	_register_hidden_value(TEMPLATE_BITWISE_XOR, CATEGORY_OPERATORS, ["", " ^ ", ""], ["flags", "mask"], "{0} ^ {1}")
+	_register_hidden_value(TEMPLATE_BITWISE_NOT, CATEGORY_OPERATORS, ["~", ""], ["flags"], "~{0}")
+	_register_hidden_value(TEMPLATE_SHIFT_LEFT, CATEGORY_OPERATORS, ["", " << ", ""], ["value", "1"], "{0} << {1}")
+	_register_hidden_value(TEMPLATE_SHIFT_RIGHT, CATEGORY_OPERATORS, ["", " >> ", ""], ["value", "1"], "{0} >> {1}")
 
 
 func _register_control_flow_templates() -> void:
@@ -367,7 +405,8 @@ func _register_value(
 	category_id: String,
 	label_segments: Array[String],
 	default_values: Array[String],
-	code_pattern: String
+	code_pattern: String,
+	show_in_palette: bool = true
 ) -> void:
 	var template: BetterDotBlocksTemplate = _create_template(
 		template_id,
@@ -378,7 +417,20 @@ func _register_value(
 		code_pattern,
 		false
 	)
-	_store_template(template, true)
+	if template_id.begins_with(LOGIC_TEMPLATE_PREFIX):
+		template.identity.value_kind = BetterDotBlocksTemplate.ValueKind.BOOLEAN
+	_store_template(template, show_in_palette)
+
+
+## Rare operators stay out of the palette but still exist so parsed code can use them.
+func _register_hidden_value(
+	template_id: String,
+	category_id: String,
+	label_segments: Array[String],
+	default_values: Array[String],
+	code_pattern: String
+) -> void:
+	_register_value(template_id, category_id, label_segments, default_values, code_pattern, false)
 
 
 func _register_compound(

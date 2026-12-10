@@ -10,11 +10,18 @@ enum ShapeKind {
 	COMMENT_LINE = 3,
 }
 
+## What a value block produces. Booleans draw with pointed (hexagon) ends like Scratch.
+enum ValueKind {
+	ANY = 0,
+	BOOLEAN = 1,
+}
+
 
 class TemplateIdentity extends RefCounted:
 	var template_id: String = ""
 	var category_id: String = ""
 	var shape_kind: int = ShapeKind.STATEMENT
+	var value_kind: int = ValueKind.ANY
 
 
 class TemplateFormat extends RefCounted:

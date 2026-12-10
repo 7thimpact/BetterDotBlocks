@@ -83,12 +83,56 @@ func _has_executable_child(child_blocks: Array[BetterDotBlocksNode]) -> bool:
 	return false
 
 
+## Formats one block's code. Nested value blocks are formatted recursively in place of their socket.
 static func format_block_code(block_node: BetterDotBlocksNode) -> String:
 	var content: BetterDotBlocksNode.BlockNodeContent = block_node.content
-	var formatted_result: String = content.code_pattern
-	var sockets: Array[BetterDotBlocksSocketData] = content.sockets
-	for socket_index in range(sockets.size()):
-		var socket_entry: BetterDotBlocksSocketData = sockets[socket_index]
-		var token_placeholder: String = "{" + str(socket_index) + "}"
-		formatted_result = formatted_result.replace(token_placeholder, socket_entry.current_text)
-	return formatted_result
+	var pattern_parts: Array = split_code_pattern(content.code_pattern, content.sockets.size())
+	var formatted_parts: PackedStringArray = PackedStringArray()
+	for pattern_part: Variant in pattern_parts:
+		if typeof(pattern_part) == TYPE_INT:
+			formatted_parts.append(format_socket_code(content.sockets[int(pattern_part)]))
+			continue
+		formatted_parts.append(str(pattern_part))
+	return "".join(formatted_parts)
+
+
+static func format_socket_code(socket_entry: BetterDotBlocksSocketData) -> String:
+	if socket_entry.has_nested_block():
+		return format_block_code(socket_entry.nested_block)
+	return socket_entry.current_text
+
+
+## Splits a code pattern into literal Strings and int socket indices in one pass, so socket
+## text that happens to contain "{1}" is never substituted a second time.
+static func split_code_pattern(code_pattern: String, socket_count: int) -> Array:
+	var pattern_parts: Array = []
+	var literal_start_index: int = 0
+	var scan_index: int = code_pattern.find("{")
+	while scan_index >= 0:
+		var token_length: int = _measure_socket_token_length(code_pattern, scan_index, socket_count)
+		if token_length <= 0:
+			scan_index = code_pattern.find("{", scan_index + 1)
+			continue
+		pattern_parts.append(code_pattern.substr(literal_start_index, scan_index - literal_start_index))
+		pattern_parts.append(code_pattern.substr(scan_index + 1, token_length - 2).to_int())
+		literal_start_index = scan_index + token_length
+		scan_index = code_pattern.find("{", literal_start_index)
+	pattern_parts.append(code_pattern.substr(literal_start_index))
+	return pattern_parts
+
+
+## Length of a "{N}" token at token_start_index, or 0 when the brace is literal text.
+static func _measure_socket_token_length(
+	code_pattern: String,
+	token_start_index: int,
+	socket_count: int
+) -> int:
+	var closing_index: int = code_pattern.find("}", token_start_index)
+	if closing_index <= token_start_index + 1:
+		return 0
+	var digits_text: String = code_pattern.substr(token_start_index + 1, closing_index - token_start_index - 1)
+	if not digits_text.is_valid_int() or digits_text.begins_with("-") or digits_text.begins_with("+"):
+		return 0
+	if digits_text.to_int() >= socket_count:
+		return 0
+	return closing_index - token_start_index + 1

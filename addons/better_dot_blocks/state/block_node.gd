@@ -12,6 +12,7 @@ class BlockNodeIdentity extends RefCounted:
 
 class BlockNodeContent extends RefCounted:
 	var shape_kind: int = BetterDotBlocksTemplate.ShapeKind.STATEMENT
+	var value_kind: int = BetterDotBlocksTemplate.ValueKind.ANY
 	var label_segments: Array[String] = []
 	var sockets: Array[BetterDotBlocksSocketData] = []
 	var code_pattern: String = ""
@@ -43,6 +44,7 @@ static func create_from_template(
 	created_node.identity.category_id = template_identity.category_id
 
 	created_node.content.shape_kind = template_identity.shape_kind
+	created_node.content.value_kind = template_identity.value_kind
 	created_node.content.label_segments = template_format.label_segments.duplicate()
 	created_node.content.code_pattern = template_format.code_pattern
 	created_node.content.sockets = _build_default_sockets(template_format)
