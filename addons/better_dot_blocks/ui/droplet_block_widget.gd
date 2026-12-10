@@ -33,6 +33,8 @@ const COMMENT_SOCKET_NORMAL_ALPHA_FRACTION: float = 0.22
 const COMMENT_SOCKET_DARK_ALPHA_FRACTION: float = 0.16
 const COMMENT_SOCKET_FOCUS_ALPHA_FRACTION: float = 0.44
 const SOCKET_DROP_BORDER_WIDTH_PIXELS: int = 2
+## Rounded and pointed value ends need room so the first and last characters stay inside them.
+const VALUE_END_EXTRA_PADDING_PIXELS: int = 3
 
 const POP_START_SCALE_FRACTION: float = 0.94
 const POP_START_ALPHA_FRACTION: float = 0.35
@@ -88,10 +90,7 @@ class DropletSocketInput extends LineEdit:
 			_clear_drop_highlight()
 
 	func _can_drop_data(at_position: Vector2, drag_data: Variant) -> bool:
-		var can_accept: bool = BetterDotBlocksBlockWidget.can_drop_payload_into_socket(
-			drag_data,
-			_owner_node_id
-		)
+		var can_accept: bool = _can_accept_payload(drag_data)
 		_set_drop_highlighted(can_accept)
 		if can_accept:
 			socket_drop_hover_entered.emit()
@@ -101,16 +100,29 @@ class DropletSocketInput extends LineEdit:
 		return _owner_widget.can_accept_canvas_drop_at(get_global_transform() * at_position, drag_data)
 
 	func _drop_data(at_position: Vector2, drag_data: Variant) -> void:
-		var can_accept: bool = BetterDotBlocksBlockWidget.can_drop_payload_into_socket(
-			drag_data,
-			_owner_node_id
-		)
+		var can_accept: bool = _can_accept_payload(drag_data)
 		_clear_drop_highlight()
 		if can_accept:
 			payload_dropped_into_socket.emit(drag_data as Dictionary, _socket_index)
 			return
 		if is_instance_valid(_owner_widget):
 			_owner_widget.accept_canvas_drop_at(get_global_transform() * at_position, drag_data)
+
+	func _can_accept_payload(drag_data: Variant) -> bool:
+		if not BetterDotBlocksBlockWidget.can_drop_payload_into_socket(drag_data, _owner_node_id):
+			return false
+		return not _is_inside_dragged_block(BetterDotBlocksBlockWidget.extract_dragged_node_id(drag_data))
+
+	# A block's own sockets (at any nesting depth) can never receive that block.
+	func _is_inside_dragged_block(dragged_node_id: int) -> bool:
+		if dragged_node_id <= 0:
+			return false
+		var ancestor_node: Node = get_parent()
+		while ancestor_node != null:
+			if ancestor_node is BetterDotBlocksBlockWidget and (ancestor_node as BetterDotBlocksBlockWidget).get_node_id() == dragged_node_id:
+				return true
+			ancestor_node = ancestor_node.get_parent()
+		return false
 
 	func _set_drop_highlighted(should_highlight: bool) -> void:
 		if _is_drop_highlighted == should_highlight:
@@ -133,6 +145,7 @@ class WidgetModelState extends RefCounted:
 	var template_id: String = ""
 	var category_id: String = ""
 	var shape_kind: int = BetterDotBlocksTemplate.ShapeKind.STATEMENT
+	var value_kind: int = BetterDotBlocksTemplate.ValueKind.ANY
 	var has_indent_body: bool = false
 	var is_selected_container: bool = false
 	## Nullable because canvas blocks have no palette template and preview blocks have no live node.
@@ -145,6 +158,8 @@ class WidgetVisualStyle extends RefCounted:
 	var scale_fraction: float = 1.0
 	var is_selected_node: bool = false
 	var is_drag_ghost: bool = false
+	## Passed on to value blocks nested in sockets, which may be the selected block themselves.
+	var selected_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
 
 
 class WidgetLayoutControls extends RefCounted:
@@ -155,6 +170,9 @@ class WidgetLayoutControls extends RefCounted:
 	var tongue_spacer: Control = null
 	var context_popup: PopupMenu = null
 	var child_widgets: Array[BetterDotBlocksBlockWidget] = []
+	## Value blocks nested inside this block's sockets; they are not lines, so line numbering,
+	## Melt/Freeze snapshots and drop slots only walk child_widgets.
+	var socket_widgets: Array[BetterDotBlocksBlockWidget] = []
 
 
 var _model: WidgetModelState = WidgetModelState.new()
@@ -215,6 +233,7 @@ func configure_for_canvas_node(
 	_style.is_dark_theme = is_dark_theme
 	_style.scale_fraction = maxf(0.5, scale_fraction)
 	_style.is_drag_ghost = false
+	_style.selected_node_id = selected_node_id
 	_bind_canvas_node_model(block_node, selected_container_node_id, selected_node_id)
 
 	mouse_filter = Control.MOUSE_FILTER_PASS
@@ -235,8 +254,8 @@ func configure_for_canvas_node(
 
 func bind_canvas_drop_delegate(delegate_control: BetterDotBlocksCanvasPanel) -> void:
 	_canvas_drop_delegate = delegate_control
-	for child_widget: BetterDotBlocksBlockWidget in _layout.child_widgets:
-		child_widget.bind_canvas_drop_delegate(delegate_control)
+	for descendant_widget: BetterDotBlocksBlockWidget in _list_descendant_widgets():
+		descendant_widget.bind_canvas_drop_delegate(delegate_control)
 
 
 func update_selected_node_highlight(
@@ -252,15 +271,15 @@ func update_selected_node_highlight(
 		_model.has_indent_body and _model.node_id == selected_container_node_id
 	)
 	queue_redraw()
-	for child_widget: BetterDotBlocksBlockWidget in _layout.child_widgets:
-		child_widget.update_selected_node_highlight(selected_node_id, selected_container_node_id)
+	for descendant_widget: BetterDotBlocksBlockWidget in _list_descendant_widgets():
+		descendant_widget.update_selected_node_highlight(selected_node_id, selected_container_node_id)
 
 
 func play_insertion_pop_animation_for_ids(animated_ids_by_node_id: Dictionary) -> void:
 	if animated_ids_by_node_id.has(_model.node_id):
 		play_insertion_pop_animation()
-	for child_widget: BetterDotBlocksBlockWidget in _layout.child_widgets:
-		child_widget.play_insertion_pop_animation_for_ids(animated_ids_by_node_id)
+	for descendant_widget: BetterDotBlocksBlockWidget in _list_descendant_widgets():
+		descendant_widget.play_insertion_pop_animation_for_ids(animated_ids_by_node_id)
 
 
 func play_insertion_pop_animation() -> void:
@@ -290,6 +309,16 @@ func has_indent_body() -> bool:
 
 func get_child_block_widgets() -> Array[BetterDotBlocksBlockWidget]:
 	return _layout.child_widgets
+
+
+func get_socket_block_widgets() -> Array[BetterDotBlocksBlockWidget]:
+	return _layout.socket_widgets
+
+
+func _list_descendant_widgets() -> Array[BetterDotBlocksBlockWidget]:
+	var descendant_widgets: Array[BetterDotBlocksBlockWidget] = _layout.socket_widgets.duplicate()
+	descendant_widgets.append_array(_layout.child_widgets)
+	return descendant_widgets
 
 
 func get_child_stack_control() -> VBoxContainer:
@@ -631,6 +660,7 @@ func _bind_palette_template_model(template: BetterDotBlocksTemplate) -> void:
 	_model.template_id = template_identity.template_id
 	_model.category_id = template_identity.category_id
 	_model.shape_kind = template_identity.shape_kind
+	_model.value_kind = template_identity.value_kind
 	_model.has_indent_body = template_structure.has_indent_body
 	_model.is_selected_container = false
 
@@ -651,6 +681,7 @@ func _bind_canvas_node_model(
 	_model.template_id = node_identity.template_id
 	_model.category_id = node_identity.category_id
 	_model.shape_kind = node_content.shape_kind
+	_model.value_kind = node_content.value_kind
 	_model.has_indent_body = node_structure.has_indent_body
 	_model.is_selected_container = (
 		node_structure.has_indent_body and node_identity.node_id == selected_container_node_id
@@ -668,12 +699,10 @@ func _is_comment_block() -> bool:
 
 
 func _compute_block_polygon() -> PackedVector2Array:
+	if _is_boolean_value_block():
+		return BetterDotBlocksPolygonGeometry.build_boolean_polygon(size.x, size.y, _style.scale_fraction)
 	if _model.shape_kind == BetterDotBlocksTemplate.ShapeKind.VALUE_EXPRESSION:
-		return BetterDotBlocksPolygonGeometry.build_value_polygon(
-			size.x,
-			size.y,
-			_style.scale_fraction
-		)
+		return BetterDotBlocksPolygonGeometry.build_value_polygon(size.x, size.y, _style.scale_fraction)
 	if _model.has_indent_body:
 		return _compute_compound_polygon()
 	return BetterDotBlocksPolygonGeometry.build_statement_polygon(
@@ -681,6 +710,12 @@ func _compute_block_polygon() -> PackedVector2Array:
 		size.y,
 		_style.scale_fraction
 	)
+
+
+func _is_boolean_value_block() -> bool:
+	if _model.shape_kind != BetterDotBlocksTemplate.ShapeKind.VALUE_EXPRESSION:
+		return false
+	return _model.value_kind == BetterDotBlocksTemplate.ValueKind.BOOLEAN
 
 
 func _compute_compound_polygon() -> PackedVector2Array:
@@ -753,8 +788,11 @@ func _build_header_section(
 
 
 func _apply_header_padding(header_margin: MarginContainer) -> void:
+	var base_horizontal_padding_pixels: int = BetterDotBlocksPaletteTheme.BLOCK_HORIZONTAL_PADDING_PIXELS
+	if _model.shape_kind == BetterDotBlocksTemplate.ShapeKind.VALUE_EXPRESSION:
+		base_horizontal_padding_pixels += VALUE_END_EXTRA_PADDING_PIXELS
 	var horizontal_padding_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
-		BetterDotBlocksPaletteTheme.BLOCK_HORIZONTAL_PADDING_PIXELS,
+		base_horizontal_padding_pixels,
 		_style.scale_fraction
 	)
 	var vertical_padding_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
@@ -799,7 +837,30 @@ func _append_socket_if_present(
 	if step_index >= sockets.size():
 		return
 	var socket_data: BetterDotBlocksSocketData = sockets[step_index]
+	if socket_data.has_nested_block() and not _model.is_palette_preview:
+		header_row.add_child(_create_socket_block_widget(socket_data.nested_block))
+		return
 	header_row.add_child(_create_socket_line_edit(socket_data, step_index))
+
+
+## A nested value block renders in place of the socket's text field, Scratch-style, and is a
+## full canvas block: it can be selected, dragged out, and have blocks dropped into its sockets.
+func _create_socket_block_widget(nested_block: BetterDotBlocksNode) -> BetterDotBlocksBlockWidget:
+	var socket_widget: BetterDotBlocksBlockWidget = BetterDotBlocksBlockWidget.new()
+	socket_widget.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	socket_widget.configure_for_canvas_node(
+		nested_block,
+		BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID,
+		_style.is_dark_theme,
+		_style.scale_fraction,
+		_style.selected_node_id
+	)
+	_connect_descendant_widget_signals(socket_widget)
+	if is_instance_valid(_canvas_drop_delegate):
+		socket_widget.bind_canvas_drop_delegate(_canvas_drop_delegate)
+	_layout.socket_widgets.append(socket_widget)
+	return socket_widget
+
 
 
 func _create_code_label(segment_text: String) -> Label:
@@ -1072,16 +1133,20 @@ func _create_nested_child_widget(
 		_style.scale_fraction,
 		selected_node_id
 	)
-	child_widget.socket_edited.connect(_forward_child_socket_edited)
-	child_widget.item_dropped_into_socket.connect(_forward_child_socket_item_dropped)
-	child_widget.block_selected.connect(_forward_child_block_selected)
-	child_widget.duplicate_requested.connect(_forward_child_duplicate_requested)
-	child_widget.delete_requested.connect(_forward_child_delete_requested)
-	child_widget.container_target_toggled.connect(
+	_connect_descendant_widget_signals(child_widget)
+	return child_widget
+
+
+func _connect_descendant_widget_signals(descendant_widget: BetterDotBlocksBlockWidget) -> void:
+	descendant_widget.socket_edited.connect(_forward_child_socket_edited)
+	descendant_widget.item_dropped_into_socket.connect(_forward_child_socket_item_dropped)
+	descendant_widget.block_selected.connect(_forward_child_block_selected)
+	descendant_widget.duplicate_requested.connect(_forward_child_duplicate_requested)
+	descendant_widget.delete_requested.connect(_forward_child_delete_requested)
+	descendant_widget.container_target_toggled.connect(
 		func(target_id: int) -> void: container_target_toggled.emit(target_id)
 	)
-	child_widget.resized.connect(queue_redraw)
-	return child_widget
+	descendant_widget.resized.connect(queue_redraw)
 
 
 func _append_tongue_spacer() -> void:
@@ -1225,6 +1290,7 @@ func _clear_widget_children() -> void:
 	_layout.tongue_spacer = null
 	_layout.context_popup = null
 	_layout.child_widgets.clear()
+	_layout.socket_widgets.clear()
 	for existing_child: Node in get_children():
 		remove_child(existing_child)
 		existing_child.queue_free()

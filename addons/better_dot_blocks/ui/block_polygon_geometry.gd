@@ -5,30 +5,83 @@ extends RefCounted
 
 const MINIMUM_BEVEL_SPAN_MULTIPLIER: float = 4.0
 const HEADER_BEVEL_MARGIN_MULTIPLIER: float = 3.0
+const VALUE_END_MAXIMUM_DEPTH_PIXELS: float = 8.0
+const MINIMUM_VALUE_END_DEPTH_PIXELS: float = 1.0
+const MINIMUM_VALUE_WIDTH_MULTIPLIER: float = 2.5
+const ROUNDED_CORNER_SEGMENT_COUNT: int = 5
+const HALF_PI_RADIANS: float = PI * 0.5
+const HALF_FRACTION: float = 0.5
 
 
+## Scratch-style reporter: a rounded value block whose ends curve like a capsule.
 static func build_value_polygon(
 	width_pixels: float,
 	height_pixels: float,
 	scale_fraction: float = 1.0
 ) -> PackedVector2Array:
-	var bevel_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
-		BetterDotBlocksPaletteTheme.BEVEL_CLIP_PIXELS,
+	var corner_radius_pixels: float = _resolve_value_end_depth_pixels(height_pixels, scale_fraction)
+	var clamped_width_pixels: float = maxf(width_pixels, corner_radius_pixels * MINIMUM_VALUE_WIDTH_MULTIPLIER)
+	var corner_centers: Array[Vector2] = [
+		Vector2(clamped_width_pixels - corner_radius_pixels, corner_radius_pixels),
+		Vector2(clamped_width_pixels - corner_radius_pixels, height_pixels - corner_radius_pixels),
+		Vector2(corner_radius_pixels, height_pixels - corner_radius_pixels),
+		Vector2(corner_radius_pixels, corner_radius_pixels),
+	]
+	var polygon_points: PackedVector2Array = PackedVector2Array()
+	for corner_index: int in range(corner_centers.size()):
+		var start_angle_radians: float = -HALF_PI_RADIANS + (HALF_PI_RADIANS * float(corner_index))
+		_append_corner_arc(polygon_points, corner_centers[corner_index], corner_radius_pixels, start_angle_radians)
+	return _remove_repeated_points(polygon_points)
+
+
+## Scratch-style boolean: a hexagon whose left and right ends come to a point.
+static func build_boolean_polygon(
+	width_pixels: float,
+	height_pixels: float,
+	scale_fraction: float = 1.0
+) -> PackedVector2Array:
+	var point_depth_pixels: float = _resolve_value_end_depth_pixels(height_pixels, scale_fraction)
+	var clamped_width_pixels: float = maxf(width_pixels, point_depth_pixels * MINIMUM_VALUE_WIDTH_MULTIPLIER)
+	var middle_height_pixels: float = height_pixels * HALF_FRACTION
+	return PackedVector2Array([
+		Vector2(point_depth_pixels, 0.0),
+		Vector2(clamped_width_pixels - point_depth_pixels, 0.0),
+		Vector2(clamped_width_pixels, middle_height_pixels),
+		Vector2(clamped_width_pixels - point_depth_pixels, height_pixels),
+		Vector2(point_depth_pixels, height_pixels),
+		Vector2(0.0, middle_height_pixels),
+	])
+
+
+static func _resolve_value_end_depth_pixels(height_pixels: float, scale_fraction: float) -> float:
+	var maximum_depth_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		VALUE_END_MAXIMUM_DEPTH_PIXELS,
 		scale_fraction
 	)
-	var clamped_width_pixels: float = maxf(width_pixels, bevel_pixels * MINIMUM_BEVEL_SPAN_MULTIPLIER)
-	var clamped_height_pixels: float = maxf(height_pixels, bevel_pixels * MINIMUM_BEVEL_SPAN_MULTIPLIER)
+	return maxf(MINIMUM_VALUE_END_DEPTH_PIXELS, minf(height_pixels * HALF_FRACTION, maximum_depth_pixels))
 
-	return PackedVector2Array([
-		Vector2(bevel_pixels, 0.0),
-		Vector2(clamped_width_pixels - bevel_pixels, 0.0),
-		Vector2(clamped_width_pixels, bevel_pixels),
-		Vector2(clamped_width_pixels, clamped_height_pixels - bevel_pixels),
-		Vector2(clamped_width_pixels - bevel_pixels, clamped_height_pixels),
-		Vector2(bevel_pixels, clamped_height_pixels),
-		Vector2(0.0, clamped_height_pixels - bevel_pixels),
-		Vector2(0.0, bevel_pixels),
-	])
+
+static func _append_corner_arc(
+	polygon_points: PackedVector2Array,
+	corner_center: Vector2,
+	corner_radius_pixels: float,
+	start_angle_radians: float
+) -> void:
+	for segment_index: int in range(ROUNDED_CORNER_SEGMENT_COUNT + 1):
+		var segment_fraction: float = float(segment_index) / float(ROUNDED_CORNER_SEGMENT_COUNT)
+		var angle_radians: float = start_angle_radians + (HALF_PI_RADIANS * segment_fraction)
+		polygon_points.append(corner_center + (Vector2.from_angle(angle_radians) * corner_radius_pixels))
+
+
+# Fully rounded ends make neighbouring arcs meet at the same point, which triangulation rejects.
+static func _remove_repeated_points(polygon_points: PackedVector2Array) -> PackedVector2Array:
+	var unique_points: PackedVector2Array = PackedVector2Array()
+	for polygon_point: Vector2 in polygon_points:
+		if unique_points.is_empty() or not unique_points[unique_points.size() - 1].is_equal_approx(polygon_point):
+			unique_points.append(polygon_point)
+	if unique_points.size() > 1 and unique_points[0].is_equal_approx(unique_points[unique_points.size() - 1]):
+		unique_points.remove_at(unique_points.size() - 1)
+	return unique_points
 
 
 static func build_statement_polygon(
