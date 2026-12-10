@@ -4,6 +4,7 @@ extends EditorPlugin
 
 var _workspace_state: BetterDotBlocksWorkspaceState = null
 var _palette_catalog: BetterDotBlocksPaletteCatalog = null
+var _palette_memory_store: BetterDotBlocksPaletteMemoryStore = null
 var _script_editor_bridge: BetterDotBlocksScriptEditorBridge = null
 var _is_bridge_attached: bool = false
 
@@ -12,7 +13,12 @@ func _enter_tree() -> void:
 	_workspace_state = BetterDotBlocksWorkspaceState.new()
 	_palette_catalog = BetterDotBlocksPaletteCatalog.new()
 	_palette_catalog.populate_workspace_palette(_workspace_state)
+	_palette_memory_store = BetterDotBlocksPaletteMemoryStore.new(
+		BetterDotBlocksPaletteMemoryStore.resolve_editor_storage_file_path()
+	)
+	_palette_memory_store.load_into_workspace(_workspace_state)
 	_script_editor_bridge = BetterDotBlocksScriptEditorBridge.new()
+	_script_editor_bridge.palette_memory_store = _palette_memory_store
 
 	_try_attach_script_editor_bridge()
 	if not _is_bridge_attached:
@@ -35,6 +41,7 @@ func _exit_tree() -> void:
 	_is_bridge_attached = false
 	_script_editor_bridge = null
 	_palette_catalog = null
+	_palette_memory_store = null
 	_workspace_state = null
 
 

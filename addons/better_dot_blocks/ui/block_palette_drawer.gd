@@ -5,6 +5,7 @@ extends PanelContainer
 
 signal template_activated(template_id: String)
 signal canvas_block_trashed(node_id: int)
+signal template_pin_toggled(template_id: String)
 
 const DRAWER_BORDER_WIDTH_PIXELS: int = 1
 const TRASH_BORDER_WIDTH_PIXELS: float = 2.0
@@ -14,6 +15,15 @@ const TRASH_BADGE_HEIGHT_PIXELS: float = 26.0
 const TRASH_BADGE_BACKGROUND_ALPHA_FRACTION: float = 0.92
 const HALF_EXTENT_FRACTION: float = 0.5
 const TRASH_PROMPT_TEXT: String = "Drop here to remove block"
+const HEADING_ACCENT_WIDTH_PIXELS: int = 4
+const HEADING_LEFT_PADDING_PIXELS: int = 6
+const HEADING_TOP_PADDING_PIXELS: int = 4
+const MESSAGE_FONT_SIZE_PIXELS: int = 12
+const CONTEXT_ACTION_TOGGLE_PIN_ID: int = 0
+const CONTEXT_ACTION_INSERT_ID: int = 1
+const CONTEXT_LABEL_PIN: String = "Pin to Pinned"
+const CONTEXT_LABEL_UNPIN: String = "Unpin"
+const CONTEXT_LABEL_INSERT: String = "Insert block"
 
 
 class PaletteTrashOverlay extends Control:
@@ -96,6 +106,12 @@ var _content_margin: MarginContainer = null
 var _template_stack: VBoxContainer = null
 var _trash_overlay: PaletteTrashOverlay = null
 var _displayed_templates: Array[BetterDotBlocksTemplate] = []
+## Non-empty only while showing search results, which get a heading per category.
+var _heading_categories_by_id: Dictionary = {}
+var _empty_message: String = ""
+var _pinned_template_ids: Array[String] = []
+var _context_popup: PopupMenu = null
+var _context_template_id: String = ""
 var _is_dark_theme: bool = false
 var _scale_fraction: float = 1.0
 var _is_trash_drop_hovered: bool = false
@@ -110,9 +126,61 @@ func _init() -> void:
 	_build_scroll_hierarchy()
 
 
-func show_templates(templates: Array[BetterDotBlocksTemplate]) -> void:
+func show_templates(
+	templates: Array[BetterDotBlocksTemplate],
+	empty_message: String = ""
+) -> void:
 	_displayed_templates = templates.duplicate()
+	_heading_categories_by_id = {}
+	_empty_message = empty_message
 	_rebuild_preview_widgets(true)
+
+
+## Expects templates already grouped by category, as the catalog search returns them.
+func show_search_results(
+	templates: Array[BetterDotBlocksTemplate],
+	categories_by_id: Dictionary,
+	empty_message: String
+) -> void:
+	_displayed_templates = templates.duplicate()
+	_heading_categories_by_id = categories_by_id
+	_empty_message = empty_message
+	_rebuild_preview_widgets(true)
+
+
+func list_displayed_templates() -> Array[BetterDotBlocksTemplate]:
+	return _displayed_templates.duplicate()
+
+
+func set_pinned_template_ids(pinned_template_ids: Array[String]) -> void:
+	_pinned_template_ids = pinned_template_ids.duplicate()
+
+
+## Public so tests and keyboard paths can open the same menu a right-click opens.
+func open_template_context_menu(template_id: String) -> PopupMenu:
+	_context_template_id = template_id
+	var context_popup: PopupMenu = _ensure_context_popup()
+	context_popup.clear()
+	var is_pinned: bool = _pinned_template_ids.has(template_id)
+	context_popup.add_item(
+		CONTEXT_LABEL_UNPIN if is_pinned else CONTEXT_LABEL_PIN,
+		CONTEXT_ACTION_TOGGLE_PIN_ID
+	)
+	context_popup.add_item(CONTEXT_LABEL_INSERT, CONTEXT_ACTION_INSERT_ID)
+	if is_inside_tree():
+		context_popup.position = DisplayServer.mouse_get_position()
+		context_popup.popup()
+	return context_popup
+
+
+func choose_context_action(action_id: int) -> void:
+	if _context_template_id.is_empty():
+		return
+	if action_id == CONTEXT_ACTION_TOGGLE_PIN_ID:
+		template_pin_toggled.emit(_context_template_id)
+		return
+	if action_id == CONTEXT_ACTION_INSERT_ID:
+		template_activated.emit(_context_template_id)
 
 
 func apply_visual_theme(is_dark_theme: bool, scale_fraction: float) -> void:
@@ -224,18 +292,77 @@ func _rebuild_preview_widgets(should_reset_scroll: bool) -> void:
 	if should_reset_scroll and _scroll_area != null:
 		_scroll_area.scroll_vertical = 0
 
+	if _displayed_templates.is_empty() and not _empty_message.is_empty():
+		_template_stack.add_child(_create_message_label(_empty_message))
+		return
+	var previous_category_id: String = ""
 	for template: BetterDotBlocksTemplate in _displayed_templates:
 		if template == null:
 			continue
-		var preview_widget: BetterDotBlocksBlockWidget = _create_preview_widget(template)
-		_template_stack.add_child(preview_widget)
+		var category_id: String = template.identity.category_id
+		if _heading_categories_by_id.has(category_id) and category_id != previous_category_id:
+			var heading_category: BetterDotBlocksPaletteCategory = _heading_categories_by_id[category_id]
+			_template_stack.add_child(_create_category_heading(heading_category))
+		previous_category_id = category_id
+		_template_stack.add_child(_create_preview_widget(template))
 
 
 func _create_preview_widget(template: BetterDotBlocksTemplate) -> BetterDotBlocksBlockWidget:
 	var preview_widget: BetterDotBlocksBlockWidget = BetterDotBlocksBlockWidget.new()
 	preview_widget.configure_for_palette_template(template, _is_dark_theme, _scale_fraction)
 	preview_widget.palette_template_clicked.connect(_handle_template_clicked)
+	preview_widget.palette_template_context_requested.connect(open_template_context_menu)
 	return preview_widget
+
+
+func _create_category_heading(category: BetterDotBlocksPaletteCategory) -> PanelContainer:
+	var heading_panel: PanelContainer = PanelContainer.new()
+	heading_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var heading_style: StyleBoxFlat = StyleBoxFlat.new()
+	heading_style.bg_color = Color.TRANSPARENT
+	heading_style.border_color = category.accent_color
+	heading_style.border_width_left = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+		HEADING_ACCENT_WIDTH_PIXELS,
+		_scale_fraction
+	)
+	heading_style.content_margin_left = BetterDotBlocksPaletteTheme.scale_pixels(
+		float(HEADING_LEFT_PADDING_PIXELS),
+		_scale_fraction
+	)
+	heading_style.content_margin_top = BetterDotBlocksPaletteTheme.scale_pixels(
+		float(HEADING_TOP_PADDING_PIXELS),
+		_scale_fraction
+	)
+	heading_panel.add_theme_stylebox_override("panel", heading_style)
+	var heading_label: Label = _create_message_label(category.display_title)
+	heading_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	heading_panel.add_child(heading_label)
+	return heading_panel
+
+
+func _create_message_label(message_text: String) -> Label:
+	var message_label: Label = Label.new()
+	message_label.text = message_text
+	message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	message_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	message_label.add_theme_font_size_override(
+		"font_size",
+		BetterDotBlocksPaletteTheme.scale_integer_pixels(MESSAGE_FONT_SIZE_PIXELS, _scale_fraction)
+	)
+	message_label.add_theme_color_override(
+		"font_color",
+		BetterDotBlocksPaletteTheme.resolve_unselected_category_text_color(_is_dark_theme)
+	)
+	return message_label
+
+
+func _ensure_context_popup() -> PopupMenu:
+	if _context_popup != null:
+		return _context_popup
+	_context_popup = PopupMenu.new()
+	_context_popup.id_pressed.connect(choose_context_action)
+	add_child(_context_popup)
+	return _context_popup
 
 
 func _set_trash_drop_highlighted(should_highlight: bool) -> void:

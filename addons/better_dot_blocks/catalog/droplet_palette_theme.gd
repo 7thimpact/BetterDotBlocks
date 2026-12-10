@@ -19,6 +19,7 @@ const EVENTS_CATEGORY_COLOR: Color = Color("#ffe082")
 const SENSING_CATEGORY_COLOR: Color = Color("#80deea")
 const LISTS_CATEGORY_COLOR: Color = Color("#ffab91")
 const PRESET_VARIABLES_COLOR: Color = Color("#ffb74d")
+const PINNED_CATEGORY_COLOR: Color = Color("#ffd54f")
 
 # Light-theme surfaces (kept as constants for backwards compatibility and light mode)
 const SURFACE_WHITE_COLOR: Color = Color("#ffffff")

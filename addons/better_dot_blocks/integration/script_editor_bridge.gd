@@ -42,6 +42,8 @@ var _signal_sources: LiveEditorSignalSources = LiveEditorSignalSources.new()
 
 var _workspace_state: BetterDotBlocksWorkspaceState = null
 var _palette_catalog: BetterDotBlocksPaletteCatalog = null
+## Set by the plugin before attaching; null keeps searches and pins for this session only.
+var palette_memory_store: BetterDotBlocksPaletteMemoryStore = null
 var _gdscript_adapter: BetterDotBlocksGdscriptAdapter = BetterDotBlocksGdscriptAdapter.new()
 var _theme_detector: BetterDotBlocksThemeDetector = BetterDotBlocksThemeDetector.new()
 var _is_synchronizing_code: bool = false
@@ -530,6 +532,7 @@ func _mount_workspace_view() -> void:
 	editor_column_parent.add_child(workspace_view)
 	editor_column_parent.move_child(workspace_view, target_index)
 	_mounted.workspace_view = workspace_view
+	workspace_view.set_palette_memory_store(palette_memory_store)
 	workspace_view.initialize_workspace(_workspace_state, _palette_catalog)
 
 

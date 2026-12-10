@@ -11,6 +11,11 @@
   - Drag blocks from the palette **or** pick up and drag existing blocks anywhere on the canvas to reorder, nest inside `func` / `if` / `elif` / `else` / `for` / `while` C-blocks, or un-nest back to top-level with live Droplet drop-slot highlights.
   - Drop reporter/value blocks (`Operators`, `Logic`, `Sensing`, `Motion` reporters) directly into white input sockets, or click any socket to type GDScript inline.
   - Drag any canvas block back over the left palette area to remove it (or select a block and press `Delete`, or right-click to `Duplicate` / `Delete`).
+- **Block Search & Pinned Blocks:**
+  - Type in the palette's **Search blocks** field (`Ctrl+F`, `Cmd+F` on macOS) to search every category the current filter shows, by block label, category name, generated GDScript (for example `is_key_pressed`), or preset note. Results are grouped under category headings; press `Enter` to insert the best match, `Esc` to clear.
+  - Your **5 most recent searches** appear as one-click chips under the field. A search counts once you use one of its results.
+  - Right-click any palette block and choose **Pin to Pinned** to keep it in the **Pinned** category at the top of the palette; right-click again to **Unpin**.
+  - Recent searches and pins are saved per project in `.godot/editor/better_dot_blocks_palette.cfg`, so they survive editor restarts and stay out of version control.
 - **Dark Mode, Window-Adjusted Viewport & Zoom:**
   - Automatically matches Godot 4's active **Dark Mode** or **Light Mode** theme, HiDPI `editor_scale`, and `code_font_size`.
   - Responsive split layout gives maximum viewport space to the block canvas, with interactive zoom controls (`− 100% +`, `Ctrl + Mouse Wheel`, `Ctrl + +` / `-` / `0`).

@@ -27,6 +27,7 @@ func _run_frame_dependent_checks() -> void:
 	await preload("res://tests/sizing_theme_checks.gd").new().run(self, _assert_true, _assert_equals)
 	await preload("res://tests/drag_drop_checks.gd").new().run_checks(self, _assert_true, _assert_equals)
 	await preload("res://tests/expression_block_checks.gd").new().run_checks(self, _assert_true, _assert_equals)
+	await preload("res://tests/palette_search_pin_checks.gd").new().run_checks(self, _assert_true, _assert_equals)
 	await _verify_mode_transitions()
 	await _verify_error_display()
 	_print_summary_and_quit()
@@ -60,7 +61,16 @@ func _verify_palette_catalog() -> void:
 	var visible_categories: Array[BetterDotBlocksPaletteCategory] = (
 		catalog.list_visible_categories_for_workspace(workspace)
 	)
-	_assert_equals(visible_categories.size(), 6 + 9, "Node2D filter shows core plus nine presets")
+	_assert_equals(
+		visible_categories.size(),
+		1 + 6 + 9,
+		"Node2D filter shows Pinned, core and nine presets"
+	)
+	_assert_equals(
+		visible_categories[0].category_id,
+		BetterDotBlocksPaletteCatalog.CATEGORY_PINNED,
+		"Pinned category is listed first"
+	)
 	_assert_equals(workspace.palette.selected_category_id, "output", "Default selected category is output")
 
 	var output_templates: Array[BetterDotBlocksTemplate] = catalog.list_templates_for_category("output")

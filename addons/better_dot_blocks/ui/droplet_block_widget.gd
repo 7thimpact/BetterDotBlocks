@@ -4,6 +4,7 @@ extends VBoxContainer
 ## Compact procedural Droplet block widget supporting palette previews, drag-and-drop, and socket drops.
 
 signal palette_template_clicked(template_id: String)
+signal palette_template_context_requested(template_id: String)
 signal socket_edited(node_id: int, socket_index: int, updated_text: String)
 signal item_dropped_into_socket(drag_payload: Dictionary, target_node_id: int, socket_index: int)
 signal block_selected(node_id: int)
@@ -506,6 +507,10 @@ func _gui_input(input_event: InputEvent) -> void:
 
 
 func _handle_palette_mouse_button(mouse_button_event: InputEventMouseButton) -> void:
+	if mouse_button_event.button_index == MOUSE_BUTTON_RIGHT and mouse_button_event.pressed:
+		accept_event()
+		palette_template_context_requested.emit(_model.template_id)
+		return
 	if mouse_button_event.button_index != MOUSE_BUTTON_LEFT:
 		return
 	if mouse_button_event.pressed:

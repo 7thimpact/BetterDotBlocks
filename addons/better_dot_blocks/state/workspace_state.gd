@@ -18,6 +18,7 @@ const ZOOM_STEP_FRACTION: float = 0.10
 const ZOOM_SNAP_FRACTION: float = 0.05
 ## Keeps block text legible when the editor uses a very small code font or display scale.
 const MINIMUM_INTERFACE_SCALE_FRACTION: float = 0.75
+const MAXIMUM_RECENT_SEARCH_COUNT: int = 5
 
 
 class WorkspaceModeState extends RefCounted:
@@ -48,6 +49,11 @@ class WorkspacePaletteState extends RefCounted:
 	var categories: Array[BetterDotBlocksPaletteCategory] = []
 	var categories_by_id: Dictionary = {}
 	var templates_by_category_id: Dictionary = {}
+	var search_query: String = ""
+	## Most recent first, case-insensitively unique, at most MAXIMUM_RECENT_SEARCH_COUNT.
+	var recent_searches: Array[String] = []
+	## In the order the user pinned them, so the Pinned category reads like a personal toolbox.
+	var pinned_template_ids: Array[String] = []
 
 
 var mode: WorkspaceModeState = WorkspaceModeState.new()
@@ -90,6 +96,45 @@ func set_zoom_fraction(requested_zoom_fraction: float) -> bool:
 func step_zoom_by_steps(step_count: int) -> bool:
 	var target_zoom: float = mode.zoom_fraction + (float(step_count) * ZOOM_STEP_FRACTION)
 	return set_zoom_fraction(target_zoom)
+
+
+## Returns true when the list changed, so callers only persist real changes.
+func record_recent_search(query: String) -> bool:
+	var trimmed_query: String = query.strip_edges()
+	if trimmed_query.is_empty():
+		return false
+	var recent_searches: Array[String] = palette.recent_searches
+	if not recent_searches.is_empty() and recent_searches[0] == trimmed_query:
+		return false
+	for search_index: int in range(recent_searches.size() - 1, -1, -1):
+		if recent_searches[search_index].to_lower() == trimmed_query.to_lower():
+			recent_searches.remove_at(search_index)
+	recent_searches.push_front(trimmed_query)
+	if recent_searches.size() > MAXIMUM_RECENT_SEARCH_COUNT:
+		recent_searches.resize(MAXIMUM_RECENT_SEARCH_COUNT)
+	return true
+
+
+func clear_recent_searches() -> bool:
+	if palette.recent_searches.is_empty():
+		return false
+	palette.recent_searches.clear()
+	return true
+
+
+func is_template_pinned(template_id: String) -> bool:
+	return palette.pinned_template_ids.has(template_id)
+
+
+## Returns whether the template is pinned after the toggle.
+func toggle_template_pin(template_id: String) -> bool:
+	if template_id.is_empty():
+		return false
+	if palette.pinned_template_ids.has(template_id):
+		palette.pinned_template_ids.erase(template_id)
+		return false
+	palette.pinned_template_ids.append(template_id)
+	return true
 
 
 func reset_document_blocks(

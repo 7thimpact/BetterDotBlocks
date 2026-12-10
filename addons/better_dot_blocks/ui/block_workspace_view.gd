@@ -6,6 +6,8 @@ extends HSplitContainer
 signal blocks_modified()
 
 const FALLBACK_INTERFACE_SCALE_FRACTION: float = 1.0
+const EMPTY_PINNED_MESSAGE: String = "Nothing pinned yet. Right-click any block and choose \"Pin to Pinned\" to keep it here."
+const NO_SEARCH_RESULTS_MESSAGE_FORMAT: String = "No blocks match \"%s\"."
 
 
 class TemplateInsertionSlot extends RefCounted:
@@ -17,6 +19,7 @@ class TemplateInsertionSlot extends RefCounted:
 class WorkspaceChildControls extends RefCounted:
 	var palette_column: VBoxContainer = null
 	var category_header: BetterDotBlocksCategoryHeader = null
+	var search_bar: BetterDotBlocksPaletteSearchBar = null
 	var palette_drawer: BetterDotBlocksPaletteDrawer = null
 	var canvas_panel: BetterDotBlocksCanvasPanel = null
 
@@ -26,6 +29,8 @@ var _tree_editor: BetterDotBlocksTreeEditor = BetterDotBlocksTreeEditor.new()
 ## Nullable until initialize_workspace binds the plugin's shared workspace state and catalog.
 var _workspace_state: BetterDotBlocksWorkspaceState = null
 var _palette_catalog: BetterDotBlocksPaletteCatalog = null
+## Nullable: without a store, searches and pins still work but last only for this session.
+var _palette_memory_store: BetterDotBlocksPaletteMemoryStore = null
 ## Once the user drags the divider, window resizes stop overriding their chosen palette width.
 var _has_user_resized_palette: bool = false
 
@@ -41,6 +46,39 @@ func _init() -> void:
 func _notification(what_notification: int) -> void:
 	if what_notification == NOTIFICATION_RESIZED:
 		_update_palette_split()
+
+
+## Runs in _input because the hidden script editor's own Find shortcut would otherwise take Ctrl+F.
+func _input(input_event: InputEvent) -> void:
+	if not is_visible_in_tree() or not _is_search_shortcut(input_event):
+		return
+	if not _is_pointer_or_focus_inside():
+		return
+	focus_palette_search()
+	get_viewport().set_input_as_handled()
+
+
+func set_palette_memory_store(palette_memory_store: BetterDotBlocksPaletteMemoryStore) -> void:
+	_palette_memory_store = palette_memory_store
+
+
+func focus_palette_search() -> void:
+	if _controls.search_bar != null:
+		_controls.search_bar.focus_search_field()
+
+
+static func _is_search_shortcut(input_event: InputEvent) -> bool:
+	var key_event: InputEventKey = input_event as InputEventKey
+	if key_event == null or not key_event.pressed or key_event.echo:
+		return false
+	return key_event.keycode == KEY_F and key_event.is_command_or_control_pressed()
+
+
+func _is_pointer_or_focus_inside() -> bool:
+	if get_global_rect().has_point(get_global_mouse_position()):
+		return true
+	var focus_owner: Control = get_viewport().gui_get_focus_owner()
+	return focus_owner != null and is_ancestor_of(focus_owner)
 
 
 func initialize_workspace(
@@ -59,6 +97,7 @@ func initialize_workspace(
 		_palette_catalog.populate_workspace_palette(_workspace_state)
 
 	_connect_filter_signal_once()
+	_sync_palette_memory_controls()
 	refresh_palette_categories()
 	apply_theme_and_scale()
 	refresh_document_view()
@@ -72,6 +111,8 @@ func apply_theme_and_scale() -> void:
 	var canvas_scale_fraction: float = _workspace_state.compute_effective_scale_fraction()
 	if _controls.category_header != null:
 		_controls.category_header.apply_visual_theme(is_dark_theme, interface_scale_fraction)
+	if _controls.search_bar != null:
+		_controls.search_bar.apply_visual_theme(is_dark_theme, interface_scale_fraction)
 	if _controls.palette_drawer != null:
 		_controls.palette_drawer.apply_visual_theme(is_dark_theme, interface_scale_fraction)
 	if _controls.canvas_panel != null:
@@ -146,7 +187,7 @@ func refresh_palette_categories() -> void:
 	var selected_category_id: String = _resolve_visible_selected_category(visible_categories)
 	_workspace_state.palette.selected_category_id = selected_category_id
 	category_header.configure_categories(visible_categories, selected_category_id)
-	_display_category_templates(selected_category_id)
+	_refresh_palette_drawer()
 
 
 func _resolve_visible_selected_category(
@@ -256,8 +297,16 @@ func _build_split_columns() -> void:
 
 	category_header.canvas_block_trashed.connect(_handle_block_delete_requested)
 
+	var search_bar: BetterDotBlocksPaletteSearchBar = BetterDotBlocksPaletteSearchBar.new()
+	search_bar.search_query_changed.connect(_handle_search_query_changed)
+	search_bar.search_submitted.connect(_handle_search_submitted)
+	search_bar.recent_searches_clear_requested.connect(_handle_recent_searches_clear_requested)
+	palette_column.add_child(search_bar)
+	_controls.search_bar = search_bar
+
 	var palette_drawer: BetterDotBlocksPaletteDrawer = BetterDotBlocksPaletteDrawer.new()
 	palette_drawer.template_activated.connect(_handle_palette_template_activated)
+	palette_drawer.template_pin_toggled.connect(_handle_template_pin_toggled)
 	palette_drawer.canvas_block_trashed.connect(_handle_block_delete_requested)
 	palette_column.add_child(palette_drawer)
 	_controls.palette_drawer = palette_drawer
@@ -283,23 +332,112 @@ func _create_canvas_panel() -> BetterDotBlocksCanvasPanel:
 	return canvas_panel
 
 
+## Shows search results while a query is typed, otherwise the selected category.
+func _refresh_palette_drawer() -> void:
+	if _workspace_state == null or _palette_catalog == null or _controls.palette_drawer == null:
+		return
+	var search_query: String = _workspace_state.palette.search_query.strip_edges()
+	if search_query.is_empty():
+		_display_category_templates(_workspace_state.palette.selected_category_id)
+		return
+	_controls.palette_drawer.show_search_results(
+		_palette_catalog.search_templates(search_query, _workspace_state),
+		_palette_catalog.categories_by_id,
+		NO_SEARCH_RESULTS_MESSAGE_FORMAT % search_query
+	)
+
+
 func _display_category_templates(category_id: String) -> void:
-	if _palette_catalog == null or _controls.palette_drawer == null:
+	if _workspace_state == null or _palette_catalog == null or _controls.palette_drawer == null:
 		return
 	var category_templates: Array[BetterDotBlocksTemplate] = (
-		_palette_catalog.list_templates_for_category(category_id)
+		_palette_catalog.list_templates_for_workspace_category(_workspace_state, category_id)
 	)
-	var palette_drawer: BetterDotBlocksPaletteDrawer = _controls.palette_drawer
-	palette_drawer.show_templates(category_templates)
+	var empty_message: String = (
+		EMPTY_PINNED_MESSAGE
+		if category_id == BetterDotBlocksPaletteCatalog.CATEGORY_PINNED
+		else ""
+	)
+	_controls.palette_drawer.show_templates(category_templates, empty_message)
 
 
+## Picking a category means the user is browsing again, so an active search is cleared.
 func _handle_category_selected(category_id: String) -> void:
-	if _workspace_state != null:
-		_workspace_state.palette.selected_category_id = category_id
+	if _workspace_state == null:
+		return
+	_workspace_state.palette.selected_category_id = category_id
+	if _controls.search_bar != null and not _controls.search_bar.get_query_text().is_empty():
+		_controls.search_bar.set_query_text("")
+		return
 	_display_category_templates(category_id)
 
 
+func _handle_search_query_changed(query: String) -> void:
+	if _workspace_state == null:
+		return
+	_workspace_state.palette.search_query = query
+	_refresh_palette_drawer()
+
+
+## Enter inserts the best match exactly like clicking it, then the search counts as used.
+func _handle_search_submitted(query: String) -> void:
+	if _workspace_state == null or _palette_catalog == null:
+		return
+	var search_results: Array[BetterDotBlocksTemplate] = _palette_catalog.search_templates(
+		query,
+		_workspace_state
+	)
+	if search_results.is_empty():
+		return
+	_handle_palette_template_activated(search_results[0].identity.template_id)
+
+
+func _handle_recent_searches_clear_requested() -> void:
+	if _workspace_state == null or not _workspace_state.clear_recent_searches():
+		return
+	_save_palette_memory()
+	_sync_palette_memory_controls()
+
+
+func _handle_template_pin_toggled(template_id: String) -> void:
+	if _workspace_state == null:
+		return
+	_workspace_state.toggle_template_pin(template_id)
+	_save_palette_memory()
+	_sync_palette_memory_controls()
+	var is_showing_pinned: bool = (
+		_workspace_state.palette.selected_category_id == BetterDotBlocksPaletteCatalog.CATEGORY_PINNED
+	)
+	if is_showing_pinned and _workspace_state.palette.search_query.strip_edges().is_empty():
+		_display_category_templates(BetterDotBlocksPaletteCatalog.CATEGORY_PINNED)
+
+
+## A search counts as recent once one of its results is actually used, not on every keystroke.
+func _record_active_search() -> void:
+	if _workspace_state == null:
+		return
+	if not _workspace_state.record_recent_search(_workspace_state.palette.search_query):
+		return
+	_save_palette_memory()
+	_sync_palette_memory_controls()
+
+
+func _save_palette_memory() -> void:
+	if _palette_memory_store != null:
+		_palette_memory_store.save_from_workspace(_workspace_state)
+
+
+func _sync_palette_memory_controls() -> void:
+	if _workspace_state == null:
+		return
+	if _controls.search_bar != null:
+		_controls.search_bar.set_recent_searches(_workspace_state.palette.recent_searches)
+	if _controls.palette_drawer != null:
+		_controls.palette_drawer.set_pinned_template_ids(_workspace_state.palette.pinned_template_ids)
+
+
 func _handle_palette_template_activated(template_id: String) -> void:
+	_record_active_search()
 	var click_slot: TemplateInsertionSlot = TemplateInsertionSlot.new()
 	click_slot.can_redirect_to_selected_container = true
 	_insert_template_by_id(template_id, click_slot)
@@ -310,6 +448,7 @@ func _handle_canvas_template_dropped(
 	target_container_node_id: int,
 	insertion_index: int
 ) -> void:
+	_record_active_search()
 	var drop_slot: TemplateInsertionSlot = TemplateInsertionSlot.new()
 	drop_slot.container_node_id = target_container_node_id
 	drop_slot.insertion_index = insertion_index
@@ -366,6 +505,7 @@ func _handle_socket_drop_requested(
 	var has_filled_socket: bool = false
 	if BetterDotBlocksBlockWidget.is_palette_template_drag_data(drag_payload):
 		var template_id: String = BetterDotBlocksBlockWidget.extract_dragged_template_id(drag_payload)
+		_record_active_search()
 		has_filled_socket = _tree_editor.drop_template_into_socket(
 			_workspace_state,
 			_palette_catalog.find_template_by_id(template_id),
