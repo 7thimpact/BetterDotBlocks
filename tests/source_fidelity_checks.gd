@@ -35,6 +35,21 @@ func run_checks(assert_true: Callable, assert_equals: Callable) -> void:
 	_verify_line_scan()
 	_verify_new_block_kinds()
 	_verify_multi_line_code_area()
+	_verify_moves_keep_closing_newline()
+
+
+## Dragging a function to the bottom keeps the file ending in a newline.
+func _verify_moves_keep_closing_newline() -> void:
+	var workspace: BetterDotBlocksWorkspaceState = BetterDotBlocksWorkspaceState.new()
+	var source: String = "func a() -> void:\n\tpass\n\n\nfunc b() -> void:\n\tvar call := func(): print(1)\n"
+	workspace.reset_document_blocks(_parse(source), _adapter.get_last_highest_node_id())
+	var first_function_id: int = workspace.document.root_blocks[0].identity.node_id
+	BetterDotBlocksTreeEditor.new().relocate_existing_node(workspace, first_function_id, BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID, BetterDotBlocksTreeEditor.APPEND_AT_END_INDEX)
+	var moved_source: String = _adapter.serialize_blocks_into_source(workspace.document.root_blocks)
+	_assert_true.call(moved_source.ends_with("func a() -> void:\n\tpass\n"), "A function dragged to the end goes above the closing newline")
+	var print_template: BetterDotBlocksTemplate = _catalog.find_template_by_id(BetterDotBlocksPaletteCatalog.TEMPLATE_PRINT)
+	BetterDotBlocksTreeEditor.new().insert_template_at_position(workspace, print_template, BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID, BetterDotBlocksTreeEditor.APPEND_AT_END_INDEX, _catalog, false)
+	_assert_true.call(_adapter.serialize_blocks_into_source(workspace.document.root_blocks).ends_with("print(\"hello\")\n"), "A block added at the end keeps the closing newline")
 
 
 ## Multi-line statements are edited in a code area that keeps their lines and numbers each one.

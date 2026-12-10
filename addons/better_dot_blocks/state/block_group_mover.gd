@@ -97,7 +97,9 @@ func relocate_group(
 		_tree_editor.delete_node_by_id(workspace, group_node.identity.node_id)
 	workspace.document.selected_container_node_id = selected_container_node_id
 	_tree_editor.remove_placeholder_pass_before_insert(destination_list, target_container_node_id)
-	var clamped_index: int = clampi(adjusted_index, 0, destination_list.size())
+	var clamped_index: int = BetterDotBlocksTreeEditor.keep_final_newline_last(
+		workspace, destination_list, clampi(adjusted_index, 0, destination_list.size())
+	)
 	for group_offset: int in range(group_nodes.size()):
 		destination_list.insert(clamped_index + group_offset, group_nodes[group_offset])
 	workspace.document.selected_node_id = group_nodes[0].identity.node_id

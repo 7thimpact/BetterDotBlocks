@@ -78,12 +78,31 @@ func insert_template_at_position(
 		template,
 		palette_catalog
 	)
-	_splice_nodes_into_list(target_list, nodes_to_insert, insertion_index)
+	var effective_index: int = keep_final_newline_last(workspace, target_list, insertion_index)
+	_splice_nodes_into_list(target_list, nodes_to_insert, effective_index)
 	workspace.mode.has_unsynced_block_changes = true
 	if not nodes_to_insert.is_empty():
 		var primary_node: BetterDotBlocksNode = nodes_to_insert[0]
 		workspace.document.selected_node_id = primary_node.identity.node_id
 	return nodes_to_insert
+
+
+## A script's last blank line is its closing newline. Blocks dropped or pasted at the very end of
+## the script go above it, so the file keeps ending in a newline (Godot 4.3 cannot parse a lambda
+## on a last line without one). APPEND_AT_END_INDEX and indices past the end count as the end.
+static func keep_final_newline_last(
+	workspace: BetterDotBlocksWorkspaceState,
+	target_list: Array[BetterDotBlocksNode],
+	requested_index: int
+) -> int:
+	var effective_index: int = requested_index
+	if requested_index < 0 or requested_index > target_list.size():
+		effective_index = target_list.size()
+	if not is_same(target_list, workspace.document.root_blocks) or target_list.is_empty():
+		return effective_index
+	if not target_list.back().structure.is_blank_line:
+		return effective_index
+	return mini(effective_index, target_list.size() - 1)
 
 
 func relocate_existing_node(
@@ -127,7 +146,7 @@ func relocate_existing_node(
 
 	source_location.parent_list.remove_at(source_location.index_in_parent)
 	_remove_single_placeholder_pass(destination_list, target_container_node_id)
-	var clamped_target: int = clampi(adjusted_index, 0, destination_list.size())
+	var clamped_target: int = keep_final_newline_last(workspace, destination_list, clampi(adjusted_index, 0, destination_list.size()))
 	destination_list.insert(clamped_target, dragged_node)
 	workspace.document.selected_node_id = dragged_node_id
 	workspace.mode.has_unsynced_block_changes = true

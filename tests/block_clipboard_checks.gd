@@ -66,7 +66,7 @@ func _verify_paste_without_selection_appends() -> void:
 	var workspace: BetterDotBlocksWorkspaceState = _create_workspace()
 	_transfer.paste_source(workspace, "\n\n\tfunc jump() -> void:\n\t\tvelocity.y = -400.0\n\n", _catalog)
 	var source_after: String = _adapter.serialize_blocks_into_source(workspace.document.root_blocks)
-	_assert_true.call(source_after.strip_edges().ends_with("\tpass\n\nfunc jump() -> void:\n\tvelocity.y = -400.0"), "indented paste with no selection is dedented and appended")
+	_assert_true.call(source_after.ends_with("\tpass\nfunc jump() -> void:\n\tvelocity.y = -400.0\n"), "indented paste with no selection is dedented and appended above the closing newline")
 	_assert_equals.call(_transfer.paste_source(workspace, "   \n", _catalog).size(), 0, "blank clipboard pastes nothing")
 
 
