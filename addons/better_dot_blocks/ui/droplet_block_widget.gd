@@ -765,6 +765,45 @@ func list_body_block_widgets() -> Array[BetterDotBlocksBlockWidget]:
 	return _layout.child_widgets
 
 
+## Nullable: the widget drawing node_id, searching this block, its body and its sockets.
+func find_widget_for_node_id(node_id: int) -> BetterDotBlocksBlockWidget:
+	if _model.node_id == node_id:
+		return self
+	for descendant_widget: BetterDotBlocksBlockWidget in _list_descendant_widgets():
+		var found_widget: BetterDotBlocksBlockWidget = descendant_widget.find_widget_for_node_id(node_id)
+		if found_widget != null:
+			return found_widget
+	return null
+
+
+## Lets the keyboard reach typing without the mouse. Only this block's own header is searched,
+## so a value block nested in a socket keeps its fields to itself.
+func focus_first_socket_field() -> bool:
+	if _layout.header_row == null:
+		return false
+	var socket_field: Control = _find_first_text_field(_layout.header_row)
+	if socket_field == null:
+		return false
+	socket_field.grab_focus()
+	var line_field: LineEdit = socket_field as LineEdit
+	if line_field != null:
+		line_field.caret_column = line_field.text.length()
+	return true
+
+
+static func _find_first_text_field(container_control: Control) -> Control:
+	for child_node: Node in container_control.get_children():
+		var child_control: Control = child_node as Control
+		if child_control == null or child_control is BetterDotBlocksBlockWidget:
+			continue
+		if child_control is LineEdit or child_control is TextEdit:
+			return child_control
+		var nested_field: Control = _find_first_text_field(child_control)
+		if nested_field != null:
+			return nested_field
+	return null
+
+
 func _can_serve_as_socket_value() -> bool:
 	if _model.has_indent_body:
 		return false
