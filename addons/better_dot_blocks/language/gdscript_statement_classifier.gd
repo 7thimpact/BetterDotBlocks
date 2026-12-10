@@ -47,6 +47,7 @@ const DECLARATION_LIKE_PREFIXES: Array[String] = ["var ", "const ", "static ", "
 
 
 var _declaration_classifier: BetterDotBlocksDeclarationClassifier = BetterDotBlocksDeclarationClassifier.new()
+var _structure_classifier: BetterDotBlocksStructureClassifier = BetterDotBlocksStructureClassifier.new()
 
 
 class OperatorMatch extends RefCounted:
@@ -62,6 +63,12 @@ func classify_statement(
 ) -> BetterDotBlocksNode:
 	if statement_text.contains("\n"):
 		return _build_raw_node(assigned_node_id, statement_text, false, catalog)
+
+	var structure_match: BetterDotBlocksNode = _structure_classifier.try_classify(
+		assigned_node_id, statement_text, has_indented_suite_hint, catalog
+	)
+	if structure_match != null:
+		return structure_match
 
 	if statement_text.begins_with("#"):
 		return _classify_comment(assigned_node_id, statement_text, catalog)
@@ -240,7 +247,8 @@ func _classify_function_header(
 			assigned_node_id,
 			function_name,
 			parameter_list,
-			return_type_name
+			return_type_name,
+			catalog
 		)
 	return _build_raw_node(assigned_node_id, statement_text, true, catalog)
 
@@ -249,21 +257,17 @@ func _build_typed_function_node(
 	assigned_node_id: int,
 	function_name: String,
 	parameter_list: String,
-	return_type_name: String
+	return_type_name: String,
+	catalog: BetterDotBlocksPaletteCatalog
 ) -> BetterDotBlocksNode:
-	var typed_node: BetterDotBlocksNode = BetterDotBlocksNode.new()
-	typed_node.identity.node_id = assigned_node_id
-	typed_node.identity.template_id = BetterDotBlocksPaletteCatalog.TEMPLATE_FUNC_CUSTOM
+	var typed_node: BetterDotBlocksNode = _instantiate_with_values(
+		assigned_node_id,
+		BetterDotBlocksPaletteCatalog.TEMPLATE_FUNC_TYPED,
+		[function_name, parameter_list, return_type_name],
+		catalog
+	)
+	# Typed functions are ordinary functions: they share the Functions colour, not the Classes one.
 	typed_node.identity.category_id = BetterDotBlocksPaletteCatalog.CATEGORY_FUNCTIONS
-	typed_node.content.shape_kind = BetterDotBlocksTemplate.ShapeKind.COMPOUND_INDENT
-	typed_node.content.label_segments = ["func ", "(", ") -> ", ":"]
-	typed_node.content.code_pattern = "func {0}({1}) -> {2}:"
-	typed_node.content.sockets = [
-		BetterDotBlocksSocketData.new("socket_0", "function_name", function_name),
-		BetterDotBlocksSocketData.new("socket_1", "parameters", parameter_list),
-		BetterDotBlocksSocketData.new("socket_2", "void", return_type_name),
-	]
-	typed_node.structure.has_indent_body = true
 	return typed_node
 
 

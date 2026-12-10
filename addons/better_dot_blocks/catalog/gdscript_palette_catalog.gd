@@ -10,6 +10,8 @@ const CATEGORY_LOGIC: String = "logic"
 const CATEGORY_OPERATORS: String = "operators"
 const CATEGORY_CONTROL_FLOW: String = "control_flow"
 const CATEGORY_STRUCTURE: String = "structure"
+## Script structure beyond statements: signals, enums, annotations, inner classes, match, properties.
+const CATEGORY_CLASSES: String = "classes"
 
 const TEMPLATE_PRINT: String = "print_message"
 const TEMPLATE_PRINTERR: String = "print_error"
@@ -77,6 +79,25 @@ const TEMPLATE_COMMENT: String = "comment_line"
 const TEMPLATE_RAW_CODE: String = "raw_gdscript_line"
 const TEMPLATE_BLANK_LINE: String = "blank_line"
 
+const TEMPLATE_SIGNAL: String = "signal_declaration"
+const TEMPLATE_SIGNAL_WITH_PARAMETERS: String = "signal_with_parameters"
+const TEMPLATE_ENUM_NAMED: String = "enum_named"
+const TEMPLATE_ENUM_ANONYMOUS: String = "enum_anonymous"
+const TEMPLATE_ANNOTATION: String = "annotation_line"
+const TEMPLATE_ANNOTATION_WITH_ARGUMENTS: String = "annotation_with_arguments"
+const TEMPLATE_DOC_COMMENT: String = "doc_comment_line"
+const TEMPLATE_DOC_COMMENT_BLANK: String = "doc_comment_blank"
+const TEMPLATE_CLASS: String = "inner_class"
+const TEMPLATE_CLASS_EXTENDS: String = "inner_class_extends"
+const TEMPLATE_STATIC_FUNC: String = "function_static"
+const TEMPLATE_STATIC_FUNC_TYPED: String = "function_static_typed"
+const TEMPLATE_FUNC_TYPED: String = "function_typed"
+const TEMPLATE_MATCH: String = "control_match"
+const TEMPLATE_MATCH_BRANCH: String = "control_match_branch"
+const TEMPLATE_PROPERTY: String = "property_with_accessors"
+const TEMPLATE_PROPERTY_SETTER: String = "property_setter"
+const TEMPLATE_PROPERTY_GETTER: String = "property_getter"
+
 const CONFIG_DIRECTORY_PATH: String = "res://addons/better_dot_blocks/config"
 const YAML_EXTENSIONS: PackedStringArray = ["yaml", "yml"]
 
@@ -127,6 +148,7 @@ func _init() -> void:
 	_register_operator_templates()
 	_register_control_flow_templates()
 	_register_internal_structure_templates()
+	_register_class_structure_templates()
 	load_presets_from_directory(CONFIG_DIRECTORY_PATH)
 
 
@@ -349,6 +371,7 @@ func _register_categories() -> void:
 	_add_category(CATEGORY_LOGIC, "Logic", BetterDotBlocksPaletteTheme.LOGIC_COLOR)
 	_add_category(CATEGORY_OPERATORS, "Operators", BetterDotBlocksPaletteTheme.OPERATORS_COLOR)
 	_add_category(CATEGORY_CONTROL_FLOW, "Control flow", BetterDotBlocksPaletteTheme.CONTROL_FLOW_COLOR)
+	_add_category(CATEGORY_CLASSES, "Classes & signals", BetterDotBlocksPaletteTheme.CLASSES_COLOR)
 
 
 func _add_category(category_id: String, display_title: String, accent_color: Color) -> void:
@@ -605,6 +628,42 @@ func _register_internal_structure_templates() -> void:
 		"{0}",
 		false
 	)
+
+
+## Each entry: template id, label segments, defaults, code pattern, has a body, shown in the palette.
+## The structure classifier parses these lines back, so the patterns double as the parse grammar.
+func _register_class_structure_templates() -> void:
+	var class_templates: Array = [
+		[TEMPLATE_SIGNAL_WITH_PARAMETERS, ["signal ", "(", ")"], ["health_changed", "new_health: int"], "signal {0}({1})", false, true],
+		[TEMPLATE_SIGNAL, ["signal ", ""], ["died"], "signal {0}", false, true],
+		[TEMPLATE_ENUM_NAMED, ["enum ", " { ", " }"], ["State", "IDLE, RUN, JUMP"], "enum {0} { {1} }", false, true],
+		[TEMPLATE_ENUM_ANONYMOUS, ["enum { ", " }"], ["LEFT = -1, RIGHT = 1"], "enum { {0} }", false, false],
+		[TEMPLATE_ANNOTATION, ["@", ""], ["tool"], "@{0}", false, true],
+		[TEMPLATE_ANNOTATION_WITH_ARGUMENTS, ["@", "(", ")"], ["export_group", "\"Movement\""], "@{0}({1})", false, true],
+		[TEMPLATE_MATCH, ["match ", ":"], ["state"], "match {0}:", true, true],
+		[TEMPLATE_MATCH_BRANCH, ["", ":"], ["State.IDLE"], "{0}:", true, true],
+		[TEMPLATE_FUNC_TYPED, ["func ", "(", ") -> ", ":"], ["take_damage", "amount: int", "void"], "func {0}({1}) -> {2}:", true, true],
+		[TEMPLATE_STATIC_FUNC_TYPED, ["static func ", "(", ") -> ", ":"], ["reset_all", "", "void"], "static func {0}({1}) -> {2}:", true, true],
+		[TEMPLATE_STATIC_FUNC, ["static func ", "(", "):"], ["create", ""], "static func {0}({1}):", true, false],
+		[TEMPLATE_PROPERTY, ["var ", ":"], ["health: int = 100"], "var {0}:", true, true],
+		[TEMPLATE_PROPERTY_SETTER, ["set(", "):"], ["value"], "set({0}):", true, true],
+		[TEMPLATE_PROPERTY_GETTER, ["get:"], [], "get:", true, true],
+		[TEMPLATE_CLASS_EXTENDS, ["class ", " extends ", ":"], ["Inventory", "RefCounted"], "class {0} extends {1}:", true, true],
+		[TEMPLATE_CLASS, ["class ", ":"], ["Inventory"], "class {0}:", true, false],
+		[TEMPLATE_DOC_COMMENT, ["## ", ""], ["Describes the next declaration."], "## {0}", false, true],
+		[TEMPLATE_DOC_COMMENT_BLANK, ["##"], [], "##", false, false],
+	]
+	for entry: Array in class_templates:
+		var label_segments: Array[String] = []
+		label_segments.assign(entry[1])
+		var default_values: Array[String] = []
+		default_values.assign(entry[2])
+		var has_body: bool = entry[4]
+		var shape_kind: int = BetterDotBlocksTemplate.ShapeKind.COMPOUND_INDENT if has_body else BetterDotBlocksTemplate.ShapeKind.STATEMENT
+		var template: BetterDotBlocksTemplate = _create_template(
+			entry[0], CATEGORY_CLASSES, shape_kind, label_segments, default_values, entry[3], has_body
+		)
+		_store_template(template, entry[5])
 
 
 func _register_statement(

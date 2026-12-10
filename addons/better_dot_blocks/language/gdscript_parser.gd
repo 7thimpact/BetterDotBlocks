@@ -15,6 +15,8 @@ class LogicalChunk extends RefCounted:
 class IndentFrame extends RefCounted:
 	var indentation_columns: int = 0
 	var target_blocks: Array[BetterDotBlocksNode] = []
+	## The block whose body this frame fills; empty at the top level.
+	var owner_template_id: String = ""
 
 
 class ParseResult extends RefCounted:
@@ -23,6 +25,7 @@ class ParseResult extends RefCounted:
 
 
 var _classifier: BetterDotBlocksGdscriptClassifier = BetterDotBlocksGdscriptClassifier.new()
+var _structure_classifier: BetterDotBlocksStructureClassifier = BetterDotBlocksStructureClassifier.new()
 var _serializer: BetterDotBlocksGdscriptSerializer = BetterDotBlocksGdscriptSerializer.new()
 var _socket_expander: BetterDotBlocksSocketExpander = BetterDotBlocksSocketExpander.new()
 ## Set per parse from the `extends` line, so preset blocks for the script's node type are preferred.
@@ -122,7 +125,12 @@ func _build_block_hierarchy(
 		var has_indented_children: bool = _next_non_blank_is_more_indented(chunks, chunk_index, chunk.indentation_columns)
 		result.highest_node_id += 1
 		var code_and_comment: PackedStringArray = split_trailing_comment(chunk.statement_text)
-		var block_node: BetterDotBlocksNode = _build_preset_block(result, code_and_comment[0], has_indented_children, catalog)
+		var block_node: BetterDotBlocksNode = null
+		var is_inside_match: bool = frame_stack[frame_stack.size() - 1].owner_template_id == BetterDotBlocksPaletteCatalog.TEMPLATE_MATCH
+		if is_inside_match and has_indented_children and catalog != null:
+			block_node = _structure_classifier.build_match_branch(result.highest_node_id, code_and_comment[0], catalog)
+		if block_node == null:
+			block_node = _build_preset_block(result, code_and_comment[0], has_indented_children, catalog)
 		if block_node == null:
 			block_node = _classifier.classify_statement(
 				result.highest_node_id,
@@ -216,6 +224,7 @@ func _push_child_frame(
 	var child_frame: IndentFrame = IndentFrame.new()
 	child_frame.indentation_columns = parent_columns + 1
 	child_frame.target_blocks = compound_node.structure.child_blocks
+	child_frame.owner_template_id = compound_node.identity.template_id
 	frame_stack.append(child_frame)
 
 

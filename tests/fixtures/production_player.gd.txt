@@ -1,0 +1,117 @@
+@tool
+class_name Player
+extends CharacterBody2D
+## A player character with states.
+
+signal health_changed(new_health: int, max_health: int)
+signal died
+
+enum State { IDLE, RUN, JUMP, FALL }
+enum { LEFT = -1, RIGHT = 1 }
+
+const SPEED: float = 300.0
+const JUMP_VELOCITY := -400.0
+const SCENES := {
+	"bullet": preload("res://bullet.tscn"),
+	"spark": null,
+}
+
+@export var max_health: int = 100
+@export_range(0, 10, 0.5) var armor: float = 1.0
+@export_group("Movement")
+@export var acceleration := 1200.0
+@onready var sprite: Sprite2D = $Sprite2D
+@onready var animation_player := %AnimationPlayer as AnimationPlayer
+
+var state: State = State.IDLE
+var inventory: Array[String] = []
+var stats: Dictionary[String, int] = {}
+var health: int = 100:
+	set(value):
+		health = clampi(value, 0, max_health)
+		health_changed.emit(health, max_health)
+	get:
+		return health
+static var instance_count := 0
+
+
+func _ready() -> void:
+	instance_count += 1
+	sprite.modulate = Color.WHITE
+	health_changed.connect(_on_health_changed)
+	var timer := get_tree().create_timer(1.5)
+	await timer.timeout
+	print_debug("ready")
+
+
+func _physics_process(delta: float) -> void:
+	if not is_on_floor():
+		velocity += get_gravity() * delta
+	if Input.is_action_just_pressed("jump") and is_on_floor():
+		velocity.y = JUMP_VELOCITY
+	var direction := Input.get_axis("move_left", "move_right")
+	if direction:
+		velocity.x = move_toward(velocity.x, direction * SPEED, acceleration * delta)
+	else:
+		velocity.x = move_toward(velocity.x, 0, SPEED)
+	match state:
+		State.IDLE, State.RUN:
+			_update_ground_state(direction)
+		State.JUMP when velocity.y > 0:
+			state = State.FALL
+		_:
+			pass
+	move_and_slide()
+
+
+func _update_ground_state(direction: float) -> void:
+	state = State.RUN if absf(direction) > 0.1 else State.IDLE
+
+
+static func make_stats(level: int = 1, bonus := 0) -> Dictionary:
+	return {"level": level, "bonus": bonus}
+
+
+func take_damage(amount: int, source: Node = null) -> void:
+	assert(amount >= 0, "negative damage")
+	health -= max(amount - int(armor), 0)
+	if health <= 0:
+		died.emit()
+		queue_free()
+		return
+	for item in inventory:
+		if item.begins_with("potion"):
+			continue
+	for index in range(3, 10, 2):
+		print(index)
+	while health < 10 and not inventory.is_empty():
+		health += 5
+		break
+	var filtered := inventory.filter(func(entry: String) -> bool: return entry.length() > 3)
+	var sorter := func(left, right):
+		return left < right
+	inventory.sort_custom(sorter)
+	var total := 0
+	total += 1; total *= 2
+	var long_call := Vector2(
+		1.0,
+		2.0
+	)
+	$Label.text = "HP: %d" % health
+	get_node("Hud/Bar").value = health
+	if source is Enemy:
+		(source as Enemy).knockback(self)
+	elif source != null:
+		pass
+
+
+func _on_health_changed(new_health: int, _max_health: int) -> void:
+	pass # TODO
+
+
+class Inventory:
+	extends RefCounted
+	var slots: Array = []
+
+	func add(item) -> void:
+		slots.append(item)

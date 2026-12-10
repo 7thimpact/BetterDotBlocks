@@ -10,6 +10,7 @@ const LOGIC_COLOR: Color = Color("#80cbc4")
 const OPERATORS_COLOR: Color = Color("#a5d6a7")
 const CONTROL_FLOW_COLOR: Color = Color("#ffcc80")
 const STRUCTURE_OR_RAW_COLOR: Color = Color("#cfd8dc")
+const CLASSES_COLOR: Color = Color("#b39ddb")
 const COMMENT_BLOCK_COLOR: Color = Color("#d7dde2")
 ## Muted like comments in Godot's text editor, so a note beside a block reads as secondary.
 const TRAILING_COMMENT_TEXT_COLOR: Color = Color("#6a7781")
@@ -275,6 +276,8 @@ static func resolve_category_color(category_id: String) -> Color:
 		return CONTROL_FLOW_COLOR
 	if normalized_id == "comment":
 		return COMMENT_BLOCK_COLOR
+	if normalized_id == "classes":
+		return CLASSES_COLOR
 	return _resolve_preset_domain_color(normalized_id)
 
 

@@ -37,6 +37,7 @@ func _run_frame_dependent_checks() -> void:
 	await preload("res://tests/yaml_v2_broadcast_checks.gd").new().run_checks(self, _assert_true, _assert_equals)
 	preload("res://tests/preset_recognition_checks.gd").new().run_checks(_assert_true, _assert_equals)
 	preload("res://tests/dropdown_option_checks.gd").new().run_checks(_assert_true, _assert_equals)
+	preload("res://tests/script_structure_checks.gd").new().run_checks(_assert_true, _assert_equals)
 	await _verify_mode_transitions()
 	await _verify_error_display()
 	_print_summary_and_quit()
@@ -64,7 +65,7 @@ func _verify_palette_catalog() -> void:
 	for category: BetterDotBlocksPaletteCategory in registered_categories:
 		if category.node_filter_tag == BetterDotBlocksPaletteCategory.FILTER_TAG_CORE:
 			core_category_count += 1
-	_assert_equals(core_category_count, 6, "Six Droplet core categories registered")
+	_assert_equals(core_category_count, 7, "Six Droplet core categories plus Classes & signals registered")
 	_assert_equals(registered_categories.size() > 6, true, "YAML preset categories loaded")
 	workspace.document.detected_extends_class = "Node2D"
 	var visible_categories: Array[BetterDotBlocksPaletteCategory] = (
@@ -72,7 +73,7 @@ func _verify_palette_catalog() -> void:
 	)
 	_assert_equals(
 		visible_categories.size(),
-		1 + 6 + 9,
+		1 + 7 + 9,
 		"Node2D filter shows Pinned, core and nine presets"
 	)
 	_assert_equals(
@@ -384,6 +385,8 @@ func _verify_core_blocks_compile() -> void:
 			checked_template_count += 1
 			var probe_script: GDScript = GDScript.new()
 			probe_script.source_code = _build_core_probe_source(template)
+			if category.category_id == BetterDotBlocksPaletteCatalog.CATEGORY_CLASSES:
+				probe_script.source_code = _build_class_probe_source(template)
 			if probe_script.reload() != OK:
 				failing_labels.append("".join(template.resolve_palette_segments()))
 	_assert_true(
@@ -415,6 +418,24 @@ func _build_core_probe_source(template: BetterDotBlocksTemplate) -> String:
 	if expanded_code.strip_edges().ends_with(":"):
 		probe_body += "\t\t\tpass\n"
 	return probe_header + probe_body
+
+
+## Class-structure blocks only compile where they belong: at class level, inside a match, or
+## inside a property. Each probe places the block in that context ({code} is the block).
+const CLASS_PROBE_SOURCES_BY_TEMPLATE_ID: Dictionary = {
+	BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATION: "{code}\nextends Node2D\n",
+	BetterDotBlocksPaletteCatalog.TEMPLATE_MATCH: "extends Node2D\nvar state = 0\nfunc _probe():\n\t{code}\n\t\t_:\n\t\t\tpass\n",
+	BetterDotBlocksPaletteCatalog.TEMPLATE_MATCH_BRANCH: "extends Node2D\nenum State { IDLE }\nfunc _probe():\n\tmatch 0:\n\t\t{code}\n\t\t\tpass\n",
+	BetterDotBlocksPaletteCatalog.TEMPLATE_PROPERTY: "extends Node2D\n{code}\n\tget:\n\t\treturn 0\n",
+	BetterDotBlocksPaletteCatalog.TEMPLATE_PROPERTY_SETTER: "extends Node2D\nvar health: int = 0:\n\t{code}\n\t\tpass\n",
+	BetterDotBlocksPaletteCatalog.TEMPLATE_PROPERTY_GETTER: "extends Node2D\nvar health: int = 0:\n\t{code}\n\t\treturn 0\n",
+}
+
+
+func _build_class_probe_source(template: BetterDotBlocksTemplate) -> String:
+	var expanded_code: String = _expand_default_code(template)
+	var default_probe: String = "extends Node2D\n{code}\n" + ("\tpass\n" if template.structure.has_indent_body else "")
+	return str(CLASS_PROBE_SOURCES_BY_TEMPLATE_ID.get(template.identity.template_id, default_probe)).replace("{code}", expanded_code)
 
 
 static func _expand_default_code(template: BetterDotBlocksTemplate) -> String:

@@ -229,7 +229,7 @@ func _check_declaration_forms() -> void:
 		"var  spaced   =  a+b": "declare_detailed_variable['spaced', operator_add['a', 'b']]",
 		"var items: Array[int] = []": "declare_typed_variable['items', 'Array[int]', '[]']",
 		"var speed: float = 1.0: set = _set_speed": "raw_gdscript_line['var speed: float = 1.0: set = _set_speed']",
-		"@tool": "raw_gdscript_line['@tool']",
+		"@tool": "annotation_line['tool']",
 	}
 	for declaration_text: String in expected_trees_by_declaration:
 		var root_blocks: Array[BetterDotBlocksNode] = _parse_source(declaration_text)
