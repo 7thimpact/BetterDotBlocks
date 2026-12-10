@@ -69,6 +69,10 @@ blocks:
     note: "PenguinMod's case system; closest alternative: an if/elif chain between the case bodies"
   stop (stop):
     inputs: {stop: get_tree().paused = true}
+    options:
+      stop:
+        all: get_tree().paused = true
+        this script: return
     code: |
       {stop}
     note: "whole-statement dropdown: all -> get_tree().paused = true (closest; set paused = false to resume), this script -> return, this sprite / other scripts in sprite -> no one-liner (needs script handles)"

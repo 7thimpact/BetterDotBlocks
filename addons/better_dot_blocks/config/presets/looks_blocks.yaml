@@ -19,16 +19,34 @@ node_types: [Node2D, CharacterBody2D, Node3D, CharacterBody3D]
 
 blocks:
   (show_hide) (target):
-    inputs: {target: Sprite1, show_hide: show}
+    inputs: {target: Sprite1}
+    options:
+      show_hide:
+        show: true
+        hide: false
     code: get_node("../{target}").set_visible({show_hide})
     note: "wiki: toggles the visibility of a chosen sprite (or self); show -> true, hide -> false"
   (effect) effect:
     inputs: {effect: fx_ghost}
+    options:
+      effect:
+        color: fx_color
+        fisheye: fx_fisheye
+        whirl: fx_whirl
+        pixelate: fx_pixelate
+        mosaic: fx_mosaic
+        brightness: fx_brightness
+        ghost: fx_ghost
     shape: value
     code: get_meta("{effect}", 0.0)
     note: "reporter; effect dropdown -> the fx_<effect> meta key (see header)"
   (property) of (target):
     inputs: {target: Sprite1, property: position:x}
+    options:
+      property:
+        x position: position:x
+        y position: position:y
+        direction: rotation_degrees
     shape: value
     code: (get_node("../{target}")).get_indexed("{property}")
     note: "reporter; property dropdown -> indexed path (x position -> position:x, y position -> position:y, direction -> rotation_degrees)"
@@ -59,16 +77,29 @@ blocks:
     note: "resets modulate; also set every fx_* effect meta value back to 0 (see set () effect to ()) | Node3D/CharacterBody3D: no canvas modulate in 3D; closest alternative: reset every fx_* property and restore the material"
   go (direction) (target):
     inputs: {target: Sprite1, direction: 1}
+    options:
+      direction:
+        forward: 1
+        backward: -1
     Node2D: z_index = get_node("../{target}").z_index + {direction}
     Node3D: ~
     note: "assumption: layering relative to a sprite; in front -> +1, behind -> -1 on z_index | Node3D/CharacterBody3D: no z-ordering in 3D; closest alternative: nudge the mesh toward the camera or set render_priority"
   go (direction) (layers) layers:
     inputs: {layers: 1, direction: 1}
+    options:
+      direction:
+        forward: 1
+        backward: -1
     Node2D: z_index += {layers} * {direction}
     Node3D: ~
     note: "direction substitutes to a multiplier: forward -> 1, backward -> -1 | Node3D/CharacterBody3D: no z-ordering in 3D; closest alternative: render_priority / depth tricks"
   go to (layer) layer:
     inputs: {layer: z_index = 4096}
+    options:
+      layer:
+        front: z_index = 4096
+        middle: z_index = 0
+        back: z_index = -4096
     Node2D: |
       {layer}
     Node3D: ~
@@ -126,6 +157,15 @@ blocks:
     note: "speech-bubble border/fill/text color (per the wiki); no bubbles in Godot"
   set (effect) effect to (value):
     inputs: {effect: fx_ghost, value: 25}
+    options:
+      effect:
+        color: fx_color
+        fisheye: fx_fisheye
+        whirl: fx_whirl
+        pixelate: fx_pixelate
+        mosaic: fx_mosaic
+        brightness: fx_brightness
+        ghost: fx_ghost
     code: set_meta("{effect}", {value})
     note: "effect dropdown substitutes to the fx_<effect> meta key; a rendering hook applies it (ghost -> modulate.a = 1 - v/100)"
   set size to (percent)%:

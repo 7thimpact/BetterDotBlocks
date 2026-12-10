@@ -180,7 +180,9 @@ func _build_preset_block(
 	for socket_index: int in preset_match.socket_texts.size():
 		var socket_entry: BetterDotBlocksSocketData = block_node.content.sockets[socket_index]
 		socket_entry.current_text = preset_match.socket_texts[socket_index]
-		if not quoted_socket_indices.has(socket_index):
+		# A chosen dropdown option stays a dropdown instead of turning into expression blocks.
+		var is_chosen_option: bool = not socket_entry.find_selected_option_label().is_empty()
+		if not quoted_socket_indices.has(socket_index) and not is_chosen_option:
 			_socket_expander.nest_parsed_expression(socket_entry, id_sequence)
 	result.highest_node_id = id_sequence.last_allocated_node_id
 	return block_node

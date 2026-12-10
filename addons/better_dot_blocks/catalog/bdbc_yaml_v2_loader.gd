@@ -18,12 +18,20 @@ extends RefCounted
 ##         code: position.x += {steps}
 ##         inputs: {steps: 1}
 ##       CharacterBody3D: ~         # not available for this node type
+##     go to (target):
+##       code: position = {target}
+##       options:                   # a dropdown input: option label -> the code it writes
+##         target:                  # (its default is the first option unless `inputs` says otherwise)
+##           mouse-pointer: get_global_mouse_position()
+##           center: get_viewport_rect().size / 2.0
 
 const NODE_TYPE_ANY: String = "any"
 const KNOWN_NODE_TYPES: Array[String] = ["Node2D", "CharacterBody2D", "Node3D", "CharacterBody3D"]
 ## A CharacterBody2D is a Node2D, so it uses Node2D code unless it has its own.
 const FALLBACK_NODE_TYPE_BY_NODE_TYPE: Dictionary = {"CharacterBody2D": "Node2D", "CharacterBody3D": "Node3D"}
 const SHARED_CODE_KEY: String = "code"
+const INPUTS_KEY: String = "inputs"
+const OPTIONS_KEY: String = "options"
 const SHAPE_VALUE: String = "value"
 const SHAPE_STATEMENT: String = "statement"
 const SHAPE_C_BLOCK: String = "c-block"
@@ -39,6 +47,8 @@ class ResolvedBlockCode extends RefCounted:
 	var note: String = ""
 	## Defaults that differ for this node type, e.g. a 3D mouse position instead of a 2D one.
 	var input_defaults_by_name: Dictionary = {}
+	## Dropdowns that differ for this node type: input name -> {option label: code}.
+	var option_sets_by_input_name: Dictionary = {}
 
 
 var _template_builder: BetterDotBlocksYamlParser = BetterDotBlocksYamlParser.new()
@@ -123,9 +133,8 @@ static func resolve_code_for_node_type(block_spec: Dictionary, node_type: String
 		resolved_code.note = BetterDotBlocksYamlDocumentReader.unquote_scalar(str(block_spec.get("note", "")))
 		if typeof(code_value) == TYPE_DICTIONARY:
 			resolved_code.note = BetterDotBlocksYamlDocumentReader.unquote_scalar(str(code_value.get("note", resolved_code.note)))
-			var input_overrides: Variant = code_value.get("inputs", {})
-			if typeof(input_overrides) == TYPE_DICTIONARY:
-				resolved_code.input_defaults_by_name = input_overrides
+			resolved_code.input_defaults_by_name = read_mapping(code_value, INPUTS_KEY)
+			resolved_code.option_sets_by_input_name = read_mapping(code_value, OPTIONS_KEY)
 			code_value = code_value.get(SHARED_CODE_KEY)
 		if code_value == null:
 			return null
@@ -140,8 +149,11 @@ func build_template(
 	block_spec: Dictionary,
 	resolved_code: ResolvedBlockCode
 ) -> BetterDotBlocksTemplate:
-	var defaults_by_name: Dictionary = read_input_defaults(block_spec).duplicate()
+	var option_sets_by_input_name: Dictionary = read_mapping(block_spec, OPTIONS_KEY).duplicate()
+	option_sets_by_input_name.merge(resolved_code.option_sets_by_input_name, true)
+	var defaults_by_name: Dictionary = read_mapping(block_spec, INPUTS_KEY).duplicate()
 	defaults_by_name.merge(resolved_code.input_defaults_by_name, true)
+	add_first_options_as_defaults(defaults_by_name, option_sets_by_input_name)
 	var display_key: String = to_display_key(label, defaults_by_name)
 	var code_lines: Array[String] = _to_tabbed_code_lines(resolved_code.code_text)
 	if code_lines.is_empty():
@@ -160,7 +172,30 @@ func build_template(
 			category_group, display_key, code_lines, snippet_tokens, resolved_code.note
 		)
 	template.format.palette_socket_order = resolve_palette_socket_order(label, snippet_tokens.input_names, defaults_by_name)
+	template.format.socket_option_sets_by_index = index_option_sets_by_socket(snippet_tokens.input_names, option_sets_by_input_name)
 	return template
+
+
+## A dropdown input with no default in `inputs` starts on its first option.
+static func add_first_options_as_defaults(defaults_by_name: Dictionary, option_sets_by_input_name: Dictionary) -> void:
+	for input_name: String in option_sets_by_input_name:
+		var option_set: Variant = option_sets_by_input_name[input_name]
+		if defaults_by_name.has(input_name) or typeof(option_set) != TYPE_DICTIONARY or option_set.is_empty():
+			continue
+		defaults_by_name[input_name] = str(option_set.values()[0])
+
+
+static func index_option_sets_by_socket(socket_input_names: Array[String], option_sets_by_input_name: Dictionary) -> Dictionary:
+	var option_sets_by_socket_index: Dictionary = {}
+	for socket_index: int in socket_input_names.size():
+		var option_set: Variant = option_sets_by_input_name.get(socket_input_names[socket_index])
+		if typeof(option_set) != TYPE_DICTIONARY or option_set.is_empty():
+			continue
+		var expressions_by_label: Dictionary = {}
+		for option_label: Variant in option_set:
+			expressions_by_label[BetterDotBlocksYamlDocumentReader.unquote_scalar(str(option_label))] = str(option_set[option_label])
+		option_sets_by_socket_index[socket_index] = expressions_by_label
+	return option_sets_by_socket_index
 
 
 ## Empty when the label's slots already follow the code's socket order (or cannot be matched).
@@ -209,11 +244,12 @@ static func read_slot_name(slot_text: String) -> String:
 	return slot_text.trim_prefix("(").trim_suffix(")").strip_edges().trim_suffix(" v").strip_edges()
 
 
-static func read_input_defaults(block_spec: Dictionary) -> Dictionary:
-	var inputs_value: Variant = block_spec.get("inputs", {})
-	if typeof(inputs_value) != TYPE_DICTIONARY:
+## A nested mapping such as `inputs:` or `options:`; empty when missing or not a mapping.
+static func read_mapping(block_spec: Dictionary, mapping_key: String) -> Dictionary:
+	var mapping_value: Variant = block_spec.get(mapping_key, {})
+	if typeof(mapping_value) != TYPE_DICTIONARY:
 		return {}
-	return inputs_value
+	return mapping_value
 
 
 ## Each `{name}` of a declared input becomes a socket holding its default; other braces stay code.

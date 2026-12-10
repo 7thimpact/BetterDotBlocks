@@ -29,6 +29,8 @@ class TemplateFormat extends RefCounted:
 	## Which socket each palette label slot shows, when the label names inputs in another order
 	## than the code uses them (`glide (secs) secs to (to)` vs `tween(..., {to}, {secs})`). Empty: in order.
 	var palette_socket_order: Array[int] = []
+	## Dropdown sockets: socket index -> {option label: code it writes}, from a preset's `options:`.
+	var socket_option_sets_by_index: Dictionary = {}
 	var label_segments: Array[String] = []
 	var socket_placeholders: Array[String] = []
 	var default_socket_values: Array[String] = []

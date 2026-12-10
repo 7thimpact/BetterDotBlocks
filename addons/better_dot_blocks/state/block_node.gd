@@ -67,7 +67,9 @@ static func _build_default_sockets(
 		if socket_index < template_format.socket_placeholders.size():
 			placeholder_value = template_format.socket_placeholders[socket_index]
 		var socket_identifier: String = "socket_" + str(socket_index)
-		built_sockets.append(
-			BetterDotBlocksSocketData.new(socket_identifier, placeholder_value, default_value)
+		var built_socket: BetterDotBlocksSocketData = BetterDotBlocksSocketData.new(
+			socket_identifier, placeholder_value, default_value
 		)
+		built_socket.apply_template_options(template_format, socket_index)
+		built_sockets.append(built_socket)
 	return built_sockets

@@ -55,11 +55,18 @@ blocks:
     shape: value                      # value (reporter), statement, c-block or hat; lines ending in `:` are C-blocks
     code: position.x
   facing: Vector2.RIGHT.rotated(rotation)   # shorthand: a label with only shared code
+  go to (target):
+    code: position = {target}
+    options:                          # a dropdown input: option label -> the code it writes
+      target:
+        mouse-pointer: get_global_mouse_position()
+        middle: get_viewport_rect().size / 2.0
 ```
 
 - `CharacterBody2D` falls back to `Node2D`, then to `code`; `CharacterBody3D` falls back to `Node3D`, then to `code`.
 - A node-type key can also be a map with its own `code`, `inputs` overrides and `note`, e.g. a different default for 3D.
 - Inputs may appear in the code in any order; the palette still shows each default in its label slot.
+- An input with `options:` is a dropdown. It starts on its first option (unless `inputs` gives a default) and shows the option's label instead of its code; **Type a value…** in the dropdown lets you write custom code. A node-type map can have its own `options`. Reopened scripts show the chosen option again.
 - Older `BDBC: True` files still load unchanged.
 
 ### Runtime helpers used by presets

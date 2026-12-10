@@ -1016,7 +1016,25 @@ func _append_socket_if_present(
 	if socket_data.has_nested_block() and not _model.is_palette_preview:
 		header_row.add_child(_create_socket_block_widget(socket_data.nested_block))
 		return
-	header_row.add_child(_create_socket_line_edit(socket_data, step_index))
+	var socket_text_field: LineEdit = _create_socket_line_edit(socket_data, step_index)
+	if not socket_data.has_options():
+		header_row.add_child(socket_text_field)
+		return
+	header_row.add_child(_create_socket_option_picker(socket_text_field, socket_data, step_index))
+
+
+func _create_socket_option_picker(
+	socket_text_field: LineEdit,
+	socket_data: BetterDotBlocksSocketData,
+	socket_index: int
+) -> BetterDotBlocksSocketOptionPicker:
+	var option_picker: BetterDotBlocksSocketOptionPicker = BetterDotBlocksSocketOptionPicker.new()
+	option_picker.configure(socket_text_field, socket_data.option_expressions_by_label, not _model.is_palette_preview)
+	option_picker.option_chosen.connect(
+		func(option_expression: String) -> void:
+			_handle_socket_text_changed(socket_index, option_expression)
+	)
+	return option_picker
 
 
 ## A nested value block renders in place of the socket's text field, Scratch-style, and is a
@@ -1367,9 +1385,11 @@ func _build_preview_sockets(
 		if socket_index < template_format.socket_placeholders.size():
 			placeholder_value = template_format.socket_placeholders[socket_index]
 		var socket_identifier: String = "preview_socket_" + str(socket_index)
-		preview_sockets.append(
-			BetterDotBlocksSocketData.new(socket_identifier, placeholder_value, default_value)
+		var preview_socket: BetterDotBlocksSocketData = BetterDotBlocksSocketData.new(
+			socket_identifier, placeholder_value, default_value
 		)
+		preview_socket.apply_template_options(template_format, socket_index)
+		preview_sockets.append(preview_socket)
 	if template_format.palette_socket_order.size() != socket_count:
 		return preview_sockets
 	var ordered_sockets: Array[BetterDotBlocksSocketData] = []

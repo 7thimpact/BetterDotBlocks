@@ -24,11 +24,34 @@ blocks:
     note: "reporter (value block); PenguinMod's bare input - substitutes to whatever the user plugs in"
   (one) (operator v) (two):
     inputs: {one: 1, operator: +, two: 1}
+    options:
+      operator:
+        "+": +
+        "-": -
+        "*": *
+        "/": /
+        "%": %
+        "<": <
+        ">": >
+        "<=": <=
+        ">=": >=
+        "==": ==
+        "!=": !=
+        and: and
+        or: or
     shape: value
     code: ({one} {operator} {two})
     note: "generic operator: the (v) dropdown substitutes to a raw GDScript operator symbol (see header)"
   (one) (operator v) with (two):
     inputs: {operator: atan2, one: 1, two: 1}
+    options:
+      operator:
+        atan2: atan2
+        pow: pow
+        fmod: fmod
+        fposmod: fposmod
+        min: min
+        max: max
     shape: value
     code: |
       {operator}(({one}), ({two}))
@@ -85,6 +108,14 @@ blocks:
     note: "fposmod matches Scratch's sign-follows-divisor modulo (plain % is int-only)"
   (property) of (target):
     inputs: {property: abs, target: 1}
+    options:
+      property:
+        abs: abs
+        floor: floor
+        ceiling: ceil
+        sqrt: sqrt
+        ln: log
+        e ^: exp
     shape: value
     code: |
       {property}(({target}))
