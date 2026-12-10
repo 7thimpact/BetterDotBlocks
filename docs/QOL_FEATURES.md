@@ -114,6 +114,7 @@ Categories:
 - One `undo()` restores the previous text.
 
 ### 5. Palette search · `S`–`M` · mimics: Snap! "find blocks" (Ctrl+F); Scratch-family palettes
+**Status: implemented**, plus the 5 most recent searches as chips and a Pinned category (right-click a block → Pin), both saved per project. See README "Block Search & Pinned Blocks".
 **Copies:** type to filter blocks across all categories, then click or press Enter to insert.
 **Value:** 671 templates across 42 categories. Finding "key pressed" means guessing the category. Search also exposes the YAML notes ("closest alternative …").
 **Change:**

@@ -277,7 +277,7 @@ func _check_parentheses_added_when_nesting_changes_meaning() -> void:
 	tree_editor.drop_template_into_socket(workspace, add_template, multiply_block.identity.node_id, 0)
 	_assert_equals.call(
 		_serialize_workspace(workspace),
-		"print((first + second) * b)\nprint(c)",
+		"print((1 + 1) * b)\nprint(c)",
 		"Dropping + into the left of * adds parentheses so the meaning is kept"
 	)
 	var duplicated_block: BetterDotBlocksNode = tree_editor.duplicate_node_by_id(
@@ -286,7 +286,7 @@ func _check_parentheses_added_when_nesting_changes_meaning() -> void:
 	)
 	_assert_true.call(
 		duplicated_block != null
-		and _serialize_workspace(workspace) == "print((first + second) * b)\nprint((first + second) * b)\nprint(c)"
+		and _serialize_workspace(workspace) == "print((1 + 1) * b)\nprint((1 + 1) * b)\nprint(c)"
 		and _has_unique_node_ids(workspace.document.root_blocks),
 		"Duplicating a block deep-copies its nested blocks with fresh node ids"
 	)
@@ -300,13 +300,13 @@ func _check_palette_value_block_nests_by_drag() -> void:
 	var add_preview: BetterDotBlocksBlockWidget = _find_palette_preview(mounted, BetterDotBlocksPaletteCatalog.TEMPLATE_ADD)
 	var print_widget: BetterDotBlocksBlockWidget = _find_canvas_widget(mounted, "print(score)")
 	await _drag_with_mouse(add_preview.global_position + Vector2(2.0, 2.0), _own_sockets(print_widget)[0].get_global_rect().get_center())
-	_assert_source_contains(mounted, "\t\tprint(first + second)\n", "A palette + block dropped on a socket nests there")
-	var print_node: BetterDotBlocksNode = _find_node_by_code(mounted, "print(first + second)")
+	_assert_source_contains(mounted, "\t\tprint(1 + 1)\n", "A palette + block dropped on a socket nests there")
+	var print_node: BetterDotBlocksNode = _find_node_by_code(mounted, "print(1 + 1)")
 	_assert_true.call(
 		print_node != null and print_node.content.sockets[0].has_nested_block(),
 		"The dropped value block is a nested block, not flattened text (maintainer report 1)"
 	)
-	var nested_widget: BetterDotBlocksBlockWidget = _find_canvas_widget(mounted, "first + second")
+	var nested_widget: BetterDotBlocksBlockWidget = _find_canvas_widget(mounted, "1 + 1")
 	_assert_true.call(
 		nested_widget != null and _own_sockets(nested_widget).size() == 2,
 		"The nested + block renders inside the print block with its own two inputs"
@@ -318,14 +318,14 @@ func _check_depth_three_nesting_by_drag() -> void:
 	var mounted: MountedWorkspace = await _mount_workspace(NESTING_SOURCE_LINES)
 	await _select_category(mounted, BetterDotBlocksPaletteCatalog.CATEGORY_OPERATORS)
 	await _drag_palette_into_socket(mounted, BetterDotBlocksPaletteCatalog.TEMPLATE_ADD, "print(score)", 0)
-	await _drag_palette_into_socket(mounted, BetterDotBlocksPaletteCatalog.TEMPLATE_MULTIPLY, "first + second", 0)
-	await _drag_palette_into_socket(mounted, BetterDotBlocksPaletteCatalog.TEMPLATE_SUBTRACT, "speed * delta_seconds", 1)
+	await _drag_palette_into_socket(mounted, BetterDotBlocksPaletteCatalog.TEMPLATE_MULTIPLY, "1 + 1", 0)
+	await _drag_palette_into_socket(mounted, BetterDotBlocksPaletteCatalog.TEMPLATE_SUBTRACT, "2 * 3", 1)
 	_assert_source_contains(
 		mounted,
-		"\t\tprint(speed * (first - second) + second)\n",
+		"\t\tprint(2 * (1 - 1) + 1)\n",
 		"Three levels of value blocks nest by drag, with parentheses where precedence needs them"
 	)
-	var print_node: BetterDotBlocksNode = _find_node_by_code(mounted, "print(speed * (first - second) + second)")
+	var print_node: BetterDotBlocksNode = _find_node_by_code(mounted, "print(2 * (1 - 1) + 1)")
 	_assert_equals.call(_measure_nesting_depth(print_node), 3, "The nested blocks are three levels deep")
 	_unmount(mounted)
 

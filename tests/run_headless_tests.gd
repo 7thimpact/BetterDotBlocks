@@ -15,6 +15,7 @@ func _init() -> void:
 	_verify_workspace_ui_components()
 	_verify_zoom_input_interpreter()
 	_verify_preset_blocks_compile()
+	_verify_core_blocks_compile()
 	_verify_preset_runtime_helpers()
 	_verify_multi_file_preset_loading()
 	_verify_variable_declaration_presets()
@@ -360,6 +361,61 @@ func _verify_preset_blocks_compile() -> void:
 		"All " + str(checked_template_count) + " preset blocks compile with default inputs (issue #9)"
 		+ ("" if failing_labels.is_empty() else " | failing: " + ", ".join(failing_labels))
 	)
+
+
+## Dropping a core block must not turn the script red: its default inputs have to compile as-is.
+func _verify_core_blocks_compile() -> void:
+	var catalog: BetterDotBlocksPaletteCatalog = BetterDotBlocksPaletteCatalog.new()
+	var failing_labels: Array[String] = []
+	var checked_template_count: int = 0
+	for category: BetterDotBlocksPaletteCategory in catalog.categories:
+		if category.node_filter_tag != BetterDotBlocksPaletteCategory.FILTER_TAG_CORE:
+			continue
+		for template: BetterDotBlocksTemplate in catalog.list_templates_for_category(category.category_id):
+			if template.identity.template_id == BetterDotBlocksPaletteCatalog.TEMPLATE_EXTENDS:
+				continue
+			checked_template_count += 1
+			var probe_script: GDScript = GDScript.new()
+			probe_script.source_code = _build_core_probe_source(template)
+			if probe_script.reload() != OK:
+				failing_labels.append("".join(template.resolve_palette_segments()))
+	_assert_true(
+		checked_template_count > 30 and failing_labels.is_empty(),
+		"All " + str(checked_template_count) + " core palette blocks compile with their default inputs"
+		+ ("" if failing_labels.is_empty() else " | failing: " + ", ".join(failing_labels))
+	)
+
+
+func _build_core_probe_source(template: BetterDotBlocksTemplate) -> String:
+	var expanded_code: String = _expand_default_code(template)
+	# The assignment block's default target is the variable the "var score = 0" block declares.
+	var probe_header: String = "extends Node2D\nvar score = 0\n"
+	var top_level_template_ids: Array[String] = [
+		BetterDotBlocksPaletteCatalog.TEMPLATE_CLASS_NAME,
+		BetterDotBlocksPaletteCatalog.TEMPLATE_EXPORT_VAR,
+	]
+	if top_level_template_ids.has(template.identity.template_id):
+		return probe_header + expanded_code + "\n"
+	if expanded_code.begins_with("func "):
+		return probe_header + expanded_code + "\n\tpass\n"
+	var probe_body: String = "func _probe_body():\n\tfor _probe_index in range(1):\n"
+	if template.identity.shape_kind == BetterDotBlocksTemplate.ShapeKind.VALUE_EXPRESSION:
+		return probe_header + probe_body + "\t\tvar _probe_value = " + expanded_code + "\n"
+	# elif and else are only valid right after an if, so the probe gives them one.
+	if expanded_code.begins_with("elif") or expanded_code.begins_with("else"):
+		probe_body += "\t\tif true:\n\t\t\tpass\n"
+	probe_body += "\t\t" + expanded_code + "\n"
+	if expanded_code.strip_edges().ends_with(":"):
+		probe_body += "\t\t\tpass\n"
+	return probe_header + probe_body
+
+
+static func _expand_default_code(template: BetterDotBlocksTemplate) -> String:
+	var expanded_code: String = template.format.code_pattern
+	var default_values: Array[String] = template.format.default_socket_values
+	for socket_index in range(default_values.size()):
+		expanded_code = expanded_code.replace("{" + str(socket_index) + "}", default_values[socket_index])
+	return expanded_code
 
 
 func _build_preset_probe_source(base_class_name: String, template: BetterDotBlocksTemplate) -> String:

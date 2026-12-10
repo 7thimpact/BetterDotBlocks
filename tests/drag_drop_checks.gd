@@ -183,7 +183,7 @@ func _check_value_block_drop_into_socket() -> void:
 	)
 	_assert_source_contains(
 		mounted,
-		"\tprint(first + second)\n",
+		"\tprint(1 + 1)\n",
 		"Dropping a value block onto a socket fills the socket with its expression"
 	)
 	_unmount(mounted)

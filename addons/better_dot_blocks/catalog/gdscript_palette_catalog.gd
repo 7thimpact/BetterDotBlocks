@@ -454,7 +454,7 @@ func _register_function_templates() -> void:
 		TEMPLATE_CALL_STATEMENT,
 		CATEGORY_FUNCTIONS,
 		["", "(", ")"],
-		["move_and_slide", ""],
+		["print", "\"hello\""],
 		"{0}({1})",
 		true
 	)
@@ -462,38 +462,38 @@ func _register_function_templates() -> void:
 		TEMPLATE_RETURN_VALUE,
 		CATEGORY_FUNCTIONS,
 		["return ", ""],
-		["result"],
+		["0"],
 		"return {0}",
 		true
 	)
 
 
 func _register_logic_templates() -> void:
-	_register_value(TEMPLATE_EQUALS, CATEGORY_LOGIC, ["", " == ", ""], ["left", "right"], "{0} == {1}")
-	_register_value(TEMPLATE_NOT_EQUALS, CATEGORY_LOGIC, ["", " != ", ""], ["left", "right"], "{0} != {1}")
-	_register_value(TEMPLATE_GREATER_THAN, CATEGORY_LOGIC, ["", " > ", ""], ["score", "0"], "{0} > {1}")
-	_register_value(TEMPLATE_LESS_THAN, CATEGORY_LOGIC, ["", " < ", ""], ["health", "10"], "{0} < {1}")
-	_register_value(TEMPLATE_GREATER_OR_EQUAL, CATEGORY_LOGIC, ["", " >= ", ""], ["score", "10"], "{0} >= {1}")
-	_register_value(TEMPLATE_LESS_OR_EQUAL, CATEGORY_LOGIC, ["", " <= ", ""], ["health", "0"], "{0} <= {1}")
-	_register_value(TEMPLATE_AND, CATEGORY_LOGIC, ["", " and ", ""], ["is_ready", "is_active"], "{0} and {1}")
-	_register_value(TEMPLATE_OR, CATEGORY_LOGIC, ["", " or ", ""], ["is_jumping", "is_falling"], "{0} or {1}")
-	_register_value(TEMPLATE_NOT, CATEGORY_LOGIC, ["not ", ""], ["is_paused"], "not {0}")
-	_register_value(TEMPLATE_IN, CATEGORY_LOGIC, ["", " in ", ""], ["item", "items"], "{0} in {1}")
-	_register_value(TEMPLATE_IS, CATEGORY_LOGIC, ["", " is ", ""], ["body", "CharacterBody2D"], "{0} is {1}")
+	_register_value(TEMPLATE_EQUALS, CATEGORY_LOGIC, ["", " == ", ""], ["0", "50"], "{0} == {1}")
+	_register_value(TEMPLATE_NOT_EQUALS, CATEGORY_LOGIC, ["", " != ", ""], ["0", "50"], "{0} != {1}")
+	_register_value(TEMPLATE_GREATER_THAN, CATEGORY_LOGIC, ["", " > ", ""], ["0", "50"], "{0} > {1}")
+	_register_value(TEMPLATE_LESS_THAN, CATEGORY_LOGIC, ["", " < ", ""], ["0", "50"], "{0} < {1}")
+	_register_value(TEMPLATE_GREATER_OR_EQUAL, CATEGORY_LOGIC, ["", " >= ", ""], ["0", "50"], "{0} >= {1}")
+	_register_value(TEMPLATE_LESS_OR_EQUAL, CATEGORY_LOGIC, ["", " <= ", ""], ["0", "50"], "{0} <= {1}")
+	_register_value(TEMPLATE_AND, CATEGORY_LOGIC, ["", " and ", ""], ["true", "true"], "{0} and {1}")
+	_register_value(TEMPLATE_OR, CATEGORY_LOGIC, ["", " or ", ""], ["true", "false"], "{0} or {1}")
+	_register_value(TEMPLATE_NOT, CATEGORY_LOGIC, ["not ", ""], ["false"], "not {0}")
+	_register_value(TEMPLATE_IN, CATEGORY_LOGIC, ["", " in ", ""], ["1", "[1, 2, 3]"], "{0} in {1}")
+	_register_value(TEMPLATE_IS, CATEGORY_LOGIC, ["", " is ", ""], ["self", "Node"], "{0} is {1}")
 	_register_hidden_value(TEMPLATE_NOT_IN, CATEGORY_LOGIC, ["", " not in ", ""], ["item", "items"], "{0} not in {1}")
 	_register_hidden_value(TEMPLATE_IS_NOT, CATEGORY_LOGIC, ["", " is not ", ""], ["body", "Node2D"], "{0} is not {1}")
 
 
 func _register_operator_templates() -> void:
-	_register_value(TEMPLATE_ADD, CATEGORY_OPERATORS, ["", " + ", ""], ["first", "second"], "{0} + {1}")
-	_register_value(TEMPLATE_SUBTRACT, CATEGORY_OPERATORS, ["", " - ", ""], ["first", "second"], "{0} - {1}")
-	_register_value(TEMPLATE_MULTIPLY, CATEGORY_OPERATORS, ["", " * ", ""], ["speed", "delta_seconds"], "{0} * {1}")
-	_register_value(TEMPLATE_DIVIDE, CATEGORY_OPERATORS, ["", " / ", ""], ["total", "count"], "{0} / {1}")
-	_register_value(TEMPLATE_MODULO, CATEGORY_OPERATORS, ["", " % ", ""], ["frame_count", "2"], "{0} % {1}")
-	_register_value(TEMPLATE_POWER, CATEGORY_OPERATORS, ["", " ** ", ""], ["base", "2"], "{0} ** {1}")
-	_register_value(TEMPLATE_NEGATE, CATEGORY_OPERATORS, ["-", ""], ["speed"], "-{0}")
-	_register_value(TEMPLATE_GROUP, CATEGORY_OPERATORS, ["(", ")"], ["value"], "({0})")
-	_register_value(TEMPLATE_CALL_EXPRESSION, CATEGORY_FUNCTIONS, ["", "(", ")"], ["absf", "value"], "{0}({1})")
+	_register_value(TEMPLATE_ADD, CATEGORY_OPERATORS, ["", " + ", ""], ["1", "1"], "{0} + {1}")
+	_register_value(TEMPLATE_SUBTRACT, CATEGORY_OPERATORS, ["", " - ", ""], ["1", "1"], "{0} - {1}")
+	_register_value(TEMPLATE_MULTIPLY, CATEGORY_OPERATORS, ["", " * ", ""], ["2", "3"], "{0} * {1}")
+	_register_value(TEMPLATE_DIVIDE, CATEGORY_OPERATORS, ["", " / ", ""], ["10.0", "2.0"], "{0} / {1}")
+	_register_value(TEMPLATE_MODULO, CATEGORY_OPERATORS, ["", " % ", ""], ["10", "3"], "{0} % {1}")
+	_register_value(TEMPLATE_POWER, CATEGORY_OPERATORS, ["", " ** ", ""], ["2", "3"], "{0} ** {1}")
+	_register_value(TEMPLATE_NEGATE, CATEGORY_OPERATORS, ["-", ""], ["1"], "-{0}")
+	_register_value(TEMPLATE_GROUP, CATEGORY_OPERATORS, ["(", ")"], ["1 + 1"], "({0})")
+	_register_value(TEMPLATE_CALL_EXPRESSION, CATEGORY_FUNCTIONS, ["", "(", ")"], ["absf", "-1.0"], "{0}({1})")
 	_register_hidden_value(TEMPLATE_POSITIVE, CATEGORY_OPERATORS, ["+", ""], ["value"], "+{0}")
 	_register_hidden_value(TEMPLATE_BITWISE_AND, CATEGORY_OPERATORS, ["", " & ", ""], ["flags", "mask"], "{0} & {1}")
 	_register_hidden_value(TEMPLATE_BITWISE_OR, CATEGORY_OPERATORS, ["", " | ", ""], ["flags", "mask"], "{0} | {1}")
@@ -508,7 +508,7 @@ func _register_control_flow_templates() -> void:
 		TEMPLATE_IF,
 		CATEGORY_CONTROL_FLOW,
 		["if ", ":"],
-		["is_on_floor()"],
+		["true"],
 		"if {0}:",
 		true
 	)
@@ -516,7 +516,7 @@ func _register_control_flow_templates() -> void:
 		TEMPLATE_ELIF,
 		CATEGORY_CONTROL_FLOW,
 		["elif ", ":"],
-		["velocity.y > 0.0"],
+		["false"],
 		"elif {0}:",
 		true
 	)
@@ -532,7 +532,7 @@ func _register_control_flow_templates() -> void:
 		TEMPLATE_FOR,
 		CATEGORY_CONTROL_FLOW,
 		["for ", " in ", ":"],
-		["item", "items"],
+		["index", "range(10)"],
 		"for {0} in {1}:",
 		true
 	)
@@ -540,7 +540,7 @@ func _register_control_flow_templates() -> void:
 		TEMPLATE_WHILE,
 		CATEGORY_CONTROL_FLOW,
 		["while ", ":"],
-		["remaining_steps > 0"],
+		["false"],
 		"while {0}:",
 		true
 	)
