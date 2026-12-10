@@ -7,6 +7,7 @@
 - **Authentic Droplet Block System (`Script` Tab Integration):**
   - Compact, text-height procedural beveled blocks (statement blocks with top puzzle notch & bottom tab, beveled reporter/value blocks, C-shaped compound indent blocks, and sleek gray comment blocks).
   - **Animated Melt & Freeze Transitions:** Smoothly melts colored block shells away as code translates into Godot's native `CodeEdit` on **Show Text**, and freezes text lines back into blocks as the palette slides open on **Show Blocks**.
+  - **Keeps your place:** **Show Text** puts the caret on the selected block's line, and **Show Blocks** selects the block the caret was in and scrolls to it.
 - **Full Drag-and-Drop Editing:**
   - Drag blocks from the palette **or** pick up and drag existing blocks anywhere on the canvas to reorder, nest inside `func` / `if` / `elif` / `else` / `for` / `while` C-blocks, or un-nest back to top-level with live Droplet drop-slot highlights.
   - Drop reporter/value blocks (`Operators`, `Logic`, `Sensing`, `Motion` reporters) directly into white input sockets, or click any socket to type GDScript inline.
