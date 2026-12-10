@@ -245,15 +245,39 @@ func _build_template_from_multiline(
 	var cleaned_lines: Array[String] = _strip_comments_from_multiline_lines(code_lines)
 	var joined_snippet: String = "\n".join(cleaned_lines)
 	var snippet_tokens: ParsedSnippetTokens = _parse_snippet_tokens(joined_snippet)
+	var is_single_opener: bool = is_single_compound_opener(cleaned_lines)
 	var template: BetterDotBlocksTemplate = _populate_common_template_fields(
 		category_group,
 		display_key,
 		snippet_tokens,
-		BetterDotBlocksTemplate.ShapeKind.STATEMENT,
+		(
+			BetterDotBlocksTemplate.ShapeKind.COMPOUND_INDENT
+			if is_single_opener
+			else BetterDotBlocksTemplate.ShapeKind.STATEMENT
+		),
 		inline_comment
 	)
+	# Drawn and dragged as a C-block, so users see where their blocks go, e.g. under forever's frame wait.
+	template.structure.has_indent_body = is_single_opener
 	template.format.multiline_expansion_source = snippet_tokens.expanded_preview_code
 	return template
+
+
+## True when the lines form one block opener (ending in ':') whose other lines are all its body.
+static func is_single_compound_opener(code_lines: Array[String]) -> bool:
+	if code_lines.size() < 2 or not code_lines[0].strip_edges().ends_with(":"):
+		return false
+	var opener_indent_length: int = _measure_indent_length(code_lines[0])
+	for body_line: String in code_lines.slice(1):
+		if body_line.strip_edges().is_empty():
+			continue
+		if _measure_indent_length(body_line) <= opener_indent_length:
+			return false
+	return true
+
+
+static func _measure_indent_length(code_line: String) -> int:
+	return code_line.length() - code_line.lstrip(" \t").length()
 
 
 func _build_template_from_scalar(

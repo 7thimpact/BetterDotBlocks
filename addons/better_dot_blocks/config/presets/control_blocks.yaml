@@ -3,8 +3,9 @@ BDBC: True
 # One entry per block per node-type category (4 x 24 = 96); the snippets are identical for all node types.
 # LOOP/IF OPENERS: control blocks are template openers - the loader nests the child blocks' snippets underneath (for if/else it
 #   places the second child group under an `else:` line). Standalone, an opener has no body yet by design.
-# PACING: Scratch loops yield each frame; GDScript for/while run synchronously - add `await get_tree().process_frame` inside the
-#   body for Scratch-like pacing (and to avoid freezing the frame on while/forever).
+# PACING: Scratch loops yield each frame; GDScript for/while run synchronously. forever and while () therefore start their body
+#   with `await get_tree().process_frame` so an endless loop never freezes the game. repeat () stays synchronous (it always ends);
+#   add the await yourself inside it for Scratch-like animation. Start loops from _ready-style hats, not _process, which runs every frame.
 # NO VAR: snippets never declare variables; loop bodies use `_` as the iterator name; for-each substitutes an identifier (variable convention).
 # UNAVAILABLE (null with closest alternative): PenguinMod's Case/switch/error system, 'as ()', stop-other-sprite, try/catch.
 # JAVASCRIPT: not available - the closest is evaluating GDScript source with the Expression class.
@@ -19,7 +20,9 @@ Categories:
     N2D error: push_error("error")  # closest: report to Godot's error console (no exceptions in GDScript)
     N2D exit case: break  # exits the enclosing loop
     N2D for each () in (): "for ([INPUT,i]) in ([INPUT,my_list]):"  # loop opener: children nest underneath; the first slot substitutes to an identifier (variable convention)
-    N2D forever: "while true:"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to yield per frame like Scratch
+    N2D forever: |  # loop opener: children nest underneath the frame wait; yields one frame per pass like Scratch, so the loop never freezes the game
+      while true:
+          await get_tree().process_frame
     N2D if () then () else (): "if ([INPUT,true]):"  # opener: children nest underneath; the label's 2nd/3rd () are the child mouths, not inputs - the loader places the second child group under an `else:` line
     N2D if () true then (): "if ([INPUT,true]):"  # PenguinMod's variant of if-then (label's 2nd () is the child mouth); same nesting as if () then () else ()
     N2D javascript () (Stack Block): BetterDotBlocksOperatorLibrary.evaluate_expression("([INPUT,1 + 1])", self)  # JS not available; closest: evaluate GDScript source with Expression (sandboxed, can call methods on self)
@@ -33,10 +36,10 @@ Categories:
     N2D throw error (): push_error("([INPUT,error])")  # GDScript has no exceptions; closest: log to Godot's error console
     N2D try to do if a block errors: null  # GDScript lacks try/catch; closest alternative: defensive checks (is_instance_valid, bounds checks) around the guarded calls
     N2D wait () seconds: await get_tree().create_timer(([INPUT,1])).timeout  # awaits a SceneTreeTimer; safe inside any async flow
-    N2D wait () seconds or until (): |  # checks the condition once per second; Scratch breaks out mid-wait the moment the condition turns true (poll per frame for that)
-      while not (([INPUT,false])):
-          await get_tree().create_timer(([INPUT,1])).timeout
-    N2D while (): "while (([INPUT,true])):"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to avoid freezing the frame
+    N2D wait () seconds or until (): await BetterDotBlocksControlLibrary.wait_seconds_or_until(self, ([INPUT,1]), func() -> bool: return ([INPUT,false]))  # resumes when the time is up or the condition turns true, checking every frame
+    N2D while (): |  # loop opener: children nest underneath the frame wait; yields one frame per pass like Scratch, so a still-true condition never freezes the game
+      while (([INPUT,true])):
+          await get_tree().process_frame
 
   Control CharacterBody2D:
     CB2D all at once: pass  # GDScript runs statements synchronously - nested children already execute without per-frame yields, which is what 'all at once' asks for
@@ -47,7 +50,9 @@ Categories:
     CB2D error: push_error("error")  # closest: report to Godot's error console (no exceptions in GDScript)
     CB2D exit case: break  # exits the enclosing loop
     CB2D for each () in (): "for ([INPUT,i]) in ([INPUT,my_list]):"  # loop opener: children nest underneath; the first slot substitutes to an identifier (variable convention)
-    CB2D forever: "while true:"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to yield per frame like Scratch
+    CB2D forever: |  # loop opener: children nest underneath the frame wait; yields one frame per pass like Scratch, so the loop never freezes the game
+      while true:
+          await get_tree().process_frame
     CB2D if () then () else (): "if ([INPUT,true]):"  # opener: children nest underneath; the label's 2nd/3rd () are the child mouths, not inputs - the loader places the second child group under an `else:` line
     CB2D if () true then (): "if ([INPUT,true]):"  # PenguinMod's variant of if-then (label's 2nd () is the child mouth); same nesting as if () then () else ()
     CB2D javascript () (Stack Block): BetterDotBlocksOperatorLibrary.evaluate_expression("([INPUT,1 + 1])", self)  # JS not available; closest: evaluate GDScript source with Expression (sandboxed, can call methods on self)
@@ -61,10 +66,10 @@ Categories:
     CB2D throw error (): push_error("([INPUT,error])")  # GDScript has no exceptions; closest: log to Godot's error console
     CB2D try to do if a block errors: null  # GDScript lacks try/catch; closest alternative: defensive checks (is_instance_valid, bounds checks) around the guarded calls
     CB2D wait () seconds: await get_tree().create_timer(([INPUT,1])).timeout  # awaits a SceneTreeTimer; safe inside any async flow
-    CB2D wait () seconds or until (): |  # checks the condition once per second; Scratch breaks out mid-wait the moment the condition turns true (poll per frame for that)
-      while not (([INPUT,false])):
-          await get_tree().create_timer(([INPUT,1])).timeout
-    CB2D while (): "while (([INPUT,true])):"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to avoid freezing the frame
+    CB2D wait () seconds or until (): await BetterDotBlocksControlLibrary.wait_seconds_or_until(self, ([INPUT,1]), func() -> bool: return ([INPUT,false]))  # resumes when the time is up or the condition turns true, checking every frame
+    CB2D while (): |  # loop opener: children nest underneath the frame wait; yields one frame per pass like Scratch, so a still-true condition never freezes the game
+      while (([INPUT,true])):
+          await get_tree().process_frame
 
   Control Node3D:
     N3D all at once: pass  # GDScript runs statements synchronously - nested children already execute without per-frame yields, which is what 'all at once' asks for
@@ -75,7 +80,9 @@ Categories:
     N3D error: push_error("error")  # closest: report to Godot's error console (no exceptions in GDScript)
     N3D exit case: break  # exits the enclosing loop
     N3D for each () in (): "for ([INPUT,i]) in ([INPUT,my_list]):"  # loop opener: children nest underneath; the first slot substitutes to an identifier (variable convention)
-    N3D forever: "while true:"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to yield per frame like Scratch
+    N3D forever: |  # loop opener: children nest underneath the frame wait; yields one frame per pass like Scratch, so the loop never freezes the game
+      while true:
+          await get_tree().process_frame
     N3D if () then () else (): "if ([INPUT,true]):"  # opener: children nest underneath; the label's 2nd/3rd () are the child mouths, not inputs - the loader places the second child group under an `else:` line
     N3D if () true then (): "if ([INPUT,true]):"  # PenguinMod's variant of if-then (label's 2nd () is the child mouth); same nesting as if () then () else ()
     N3D javascript () (Stack Block): BetterDotBlocksOperatorLibrary.evaluate_expression("([INPUT,1 + 1])", self)  # JS not available; closest: evaluate GDScript source with Expression (sandboxed, can call methods on self)
@@ -89,10 +96,10 @@ Categories:
     N3D throw error (): push_error("([INPUT,error])")  # GDScript has no exceptions; closest: log to Godot's error console
     N3D try to do if a block errors: null  # GDScript lacks try/catch; closest alternative: defensive checks (is_instance_valid, bounds checks) around the guarded calls
     N3D wait () seconds: await get_tree().create_timer(([INPUT,1])).timeout  # awaits a SceneTreeTimer; safe inside any async flow
-    N3D wait () seconds or until (): |  # checks the condition once per second; Scratch breaks out mid-wait the moment the condition turns true (poll per frame for that)
-      while not (([INPUT,false])):
-          await get_tree().create_timer(([INPUT,1])).timeout
-    N3D while (): "while (([INPUT,true])):"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to avoid freezing the frame
+    N3D wait () seconds or until (): await BetterDotBlocksControlLibrary.wait_seconds_or_until(self, ([INPUT,1]), func() -> bool: return ([INPUT,false]))  # resumes when the time is up or the condition turns true, checking every frame
+    N3D while (): |  # loop opener: children nest underneath the frame wait; yields one frame per pass like Scratch, so a still-true condition never freezes the game
+      while (([INPUT,true])):
+          await get_tree().process_frame
 
   Control CharacterBody3D:
     CB3D all at once: pass  # GDScript runs statements synchronously - nested children already execute without per-frame yields, which is what 'all at once' asks for
@@ -103,7 +110,9 @@ Categories:
     CB3D error: push_error("error")  # closest: report to Godot's error console (no exceptions in GDScript)
     CB3D exit case: break  # exits the enclosing loop
     CB3D for each () in (): "for ([INPUT,i]) in ([INPUT,my_list]):"  # loop opener: children nest underneath; the first slot substitutes to an identifier (variable convention)
-    CB3D forever: "while true:"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to yield per frame like Scratch
+    CB3D forever: |  # loop opener: children nest underneath the frame wait; yields one frame per pass like Scratch, so the loop never freezes the game
+      while true:
+          await get_tree().process_frame
     CB3D if () then () else (): "if ([INPUT,true]):"  # opener: children nest underneath; the label's 2nd/3rd () are the child mouths, not inputs - the loader places the second child group under an `else:` line
     CB3D if () true then (): "if ([INPUT,true]):"  # PenguinMod's variant of if-then (label's 2nd () is the child mouth); same nesting as if () then () else ()
     CB3D javascript () (Stack Block): BetterDotBlocksOperatorLibrary.evaluate_expression("([INPUT,1 + 1])", self)  # JS not available; closest: evaluate GDScript source with Expression (sandboxed, can call methods on self)
@@ -117,7 +126,7 @@ Categories:
     CB3D throw error (): push_error("([INPUT,error])")  # GDScript has no exceptions; closest: log to Godot's error console
     CB3D try to do if a block errors: null  # GDScript lacks try/catch; closest alternative: defensive checks (is_instance_valid, bounds checks) around the guarded calls
     CB3D wait () seconds: await get_tree().create_timer(([INPUT,1])).timeout  # awaits a SceneTreeTimer; safe inside any async flow
-    CB3D wait () seconds or until (): |  # checks the condition once per second; Scratch breaks out mid-wait the moment the condition turns true (poll per frame for that)
-      while not (([INPUT,false])):
-          await get_tree().create_timer(([INPUT,1])).timeout
-    CB3D while (): "while (([INPUT,true])):"  # loop opener: children nest underneath; add `await get_tree().process_frame` inside to avoid freezing the frame
+    CB3D wait () seconds or until (): await BetterDotBlocksControlLibrary.wait_seconds_or_until(self, ([INPUT,1]), func() -> bool: return ([INPUT,false]))  # resumes when the time is up or the condition turns true, checking every frame
+    CB3D while (): |  # loop opener: children nest underneath the frame wait; yields one frame per pass like Scratch, so a still-true condition never freezes the game
+      while (([INPUT,true])):
+          await get_tree().process_frame

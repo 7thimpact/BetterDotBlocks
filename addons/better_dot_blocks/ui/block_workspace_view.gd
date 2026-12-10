@@ -58,6 +58,26 @@ func _input(input_event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
+## Unhandled, so a focused socket or search field keeps Backspace and Delete for its own text.
+func _unhandled_key_input(input_event: InputEvent) -> void:
+	if _workspace_state == null or not is_visible_in_tree():
+		return
+	if not _is_delete_key(input_event) or not _is_pointer_or_focus_inside():
+		return
+	var selected_node_id: int = _workspace_state.document.selected_node_id
+	if selected_node_id == BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID:
+		return
+	get_viewport().set_input_as_handled()
+	_handle_block_delete_requested(selected_node_id)
+
+
+static func _is_delete_key(input_event: InputEvent) -> bool:
+	var key_event: InputEventKey = input_event as InputEventKey
+	if key_event == null or not key_event.pressed or key_event.echo:
+		return false
+	return key_event.keycode == KEY_DELETE or key_event.keycode == KEY_BACKSPACE
+
+
 func set_palette_memory_store(palette_memory_store: BetterDotBlocksPaletteMemoryStore) -> void:
 	_palette_memory_store = palette_memory_store
 

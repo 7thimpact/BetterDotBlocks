@@ -51,6 +51,9 @@ Some Scratch/PenguinMod blocks have no one-line GDScript equivalent. Presets cal
 | `BetterDotBlocksListLibrary` | `reversed_copy` |
 | `BetterDotBlocksSpeechLibrary` | `speak_text`, `stop_speaking` (prints, and speaks when `audio/general/text_to_speech` is enabled) |
 | `BetterDotBlocksMotionLibrary` | `get_mouse_position_3d` |
+| `BetterDotBlocksControlLibrary` | `wait_seconds_or_until` (checks every frame, and stops quietly if the node is freed) |
+
+Scratch loops yield every frame but GDScript loops do not, so the preset `forever` and `while ()` blocks start their body with `await get_tree().process_frame`. That keeps an endless loop from freezing the game. Start such loops from a `_ready`-style hat (`when flag clicked`), not from `_process`, which would start a new loop every frame. `repeat ()` always ends, so it stays synchronous.
 
 Every `[INPUT,X]` autofill must itself be valid GDScript: dropdown-style inputs default to the code for their first option (for example `KEY_SPACE`, `get_global_mouse_position()`), and the comment beside each entry lists the code for the other options. The headless suite compiles every preset block with its defaults.
 
