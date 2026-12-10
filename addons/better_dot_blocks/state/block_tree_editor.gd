@@ -6,6 +6,10 @@ extends RefCounted
 const APPEND_AT_END_INDEX: int = -1
 ## The one header that must come before every other line, `extends` and `class_name` included.
 const SCRIPT_FIRST_HEADER_KEYWORD: String = "@tool"
+const EXTENDS_HEADER_KEYWORD: String = "extends"
+const CLASS_NAME_HEADER_KEYWORD: String = "class_name"
+## Joins the class name and base class in a one-line `class_name Player extends Base`.
+const COMBINED_HEADER_SEPARATOR: String = " extends "
 const FUNCTION_NAME_PATTERN: String = "^(?:static\\s+)?func\\s+(\\w+)"
 const STATEMENT_KEYWORD_PATTERN: String = (
 	"^(var|const|return|pass|break|continue|extends|class_name|signal|enum|func|static|class"
@@ -147,7 +151,7 @@ func _place_inserted_nodes(
 	container_node_id: int,
 	insertion_index: int
 ) -> void:
-	if nodes_to_insert.size() == 1 and _place_script_header(workspace, nodes_to_insert[0]):
+	if nodes_to_insert.size() == 1 and _place_script_header(workspace, nodes_to_insert):
 		return
 	var placed_nodes: Array[BetterDotBlocksNode] = nodes_to_insert.duplicate()
 	var effective_list: Array[BetterDotBlocksNode] = target_list
@@ -166,11 +170,17 @@ func _place_inserted_nodes(
 ## `@tool`, `extends`, `class_name` and the other script headers are only valid at the top of the
 ## script, so they go there wherever they are dropped. One already there of the same kind is
 ## replaced, since Godot refuses two (dropping `extends Node2D` changes the base class).
-func _place_script_header(workspace: BetterDotBlocksWorkspaceState, header_node: BetterDotBlocksNode) -> bool:
+## The header placed (or the line it was merged into) becomes nodes_to_insert[0], so it is selected.
+func _place_script_header(workspace: BetterDotBlocksWorkspaceState, nodes_to_insert: Array[BetterDotBlocksNode]) -> bool:
+	var header_node: BetterDotBlocksNode = nodes_to_insert[0]
 	var header_keyword: String = BetterDotBlocksPlacementRules.find_script_header_keyword(header_node)
 	if header_keyword.is_empty():
 		return false
 	var root_blocks: Array[BetterDotBlocksNode] = workspace.document.root_blocks
+	var combined_header: BetterDotBlocksNode = _merge_into_combined_header(root_blocks, header_node, header_keyword)
+	if combined_header != null:
+		nodes_to_insert[0] = combined_header
+		return true
 	var header_end_index: int = 0
 	for root_index: int in range(root_blocks.size()):
 		var existing_keyword: String = BetterDotBlocksPlacementRules.find_script_header_keyword(root_blocks[root_index])
@@ -183,6 +193,40 @@ func _place_script_header(workspace: BetterDotBlocksWorkspaceState, header_node:
 	var insertion_index: int = 0 if header_keyword == SCRIPT_FIRST_HEADER_KEYWORD else header_end_index
 	_splice_nodes_into_list(root_blocks, _with_separating_blank_line(workspace, root_blocks, header_node, insertion_index), insertion_index)
 	return true
+
+
+## `class_name Player extends Base` declares both headers on one line, so dropping `extends` or
+## `class_name` into such a script edits that line instead of adding a second declaration Godot
+## would refuse, or dropping the base class along with the old name.
+func _merge_into_combined_header(
+	root_blocks: Array[BetterDotBlocksNode],
+	header_node: BetterDotBlocksNode,
+	header_keyword: String
+) -> BetterDotBlocksNode:
+	var combined_header: BetterDotBlocksNode = _find_combined_header(root_blocks)
+	if combined_header == null or header_node.content.sockets.is_empty():
+		return null
+	var dropped_text: String = header_node.content.sockets[0].current_text
+	var combined_socket: BetterDotBlocksSocketData = combined_header.content.sockets[0]
+	var name_and_base: PackedStringArray = combined_socket.current_text.split(COMBINED_HEADER_SEPARATOR, true, 1)
+	if header_keyword == EXTENDS_HEADER_KEYWORD:
+		combined_socket.current_text = name_and_base[0] + COMBINED_HEADER_SEPARATOR + dropped_text
+		return combined_header
+	if header_keyword == CLASS_NAME_HEADER_KEYWORD and not dropped_text.contains(COMBINED_HEADER_SEPARATOR):
+		combined_socket.current_text = dropped_text + COMBINED_HEADER_SEPARATOR + name_and_base[1]
+		return combined_header
+	return null
+
+
+func _find_combined_header(root_blocks: Array[BetterDotBlocksNode]) -> BetterDotBlocksNode:
+	for root_block: BetterDotBlocksNode in root_blocks:
+		if root_block.identity.template_id != BetterDotBlocksPaletteCatalog.TEMPLATE_CLASS_NAME:
+			continue
+		if root_block.content.sockets.is_empty() or root_block.content.sockets[0].has_nested_block():
+			continue
+		if root_block.content.sockets[0].current_text.contains(COMBINED_HEADER_SEPARATOR):
+			return root_block
+	return null
 
 
 ## A header added above code that is not a header keeps a blank line between them, as Godot's

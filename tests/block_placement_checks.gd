@@ -117,6 +117,14 @@ func _verify_script_headers_go_to_the_top() -> void:
 	var headless_workspace: BetterDotBlocksWorkspaceState = _load("func a() -> void:\n\tpass\n")
 	_tree_editor.insert_template_at_position(headless_workspace, _catalog.find_template_by_id(BetterDotBlocksPaletteCatalog.TEMPLATE_EXTENDS), BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID, APPEND_AT_END_INDEX, _catalog, false)
 	_assert_equals.call(_write(headless_workspace), "extends Node2D\n\nfunc a() -> void:\n\tpass\n", "extends added to a script without one opens it, a blank line before the code")
+	var combined_source: String = "class_name Player extends Node\n\n\nfunc a() -> void:\n\tpass\n"
+	var combined_workspace: BetterDotBlocksWorkspaceState = _load(combined_source)
+	_tree_editor.insert_template_at_position(combined_workspace, _catalog.find_template_by_id(BetterDotBlocksPaletteCatalog.TEMPLATE_EXTENDS), BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID, APPEND_AT_END_INDEX, _catalog, false)
+	_assert_equals.call(_write(combined_workspace), "class_name Player extends Node2D\n\n\nfunc a() -> void:\n\tpass\n", "extends dropped on a one-line class_name ... extends changes its base class")
+	_assert_equals.call(combined_workspace.document.selected_node_id, combined_workspace.document.root_blocks[0].identity.node_id, "The edited header line is selected")
+	combined_workspace = _load(combined_source)
+	_tree_editor.insert_template_at_position(combined_workspace, _catalog.find_template_by_id(BetterDotBlocksPaletteCatalog.TEMPLATE_CLASS_NAME), BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID, APPEND_AT_END_INDEX, _catalog, false)
+	_assert_equals.call(_write(combined_workspace), "class_name PlayerController extends Node\n\n\nfunc a() -> void:\n\tpass\n", "class_name dropped on a one-line class_name ... extends keeps the base class")
 
 
 func _find_preset_writing(code_prefix: String) -> BetterDotBlocksTemplate:
