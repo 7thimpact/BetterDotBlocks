@@ -41,6 +41,8 @@ const GUTTER_HORIZONTAL_PADDING_PIXELS: float = 6.0
 const MINIMUM_GUTTER_TEXT_WIDTH_PIXELS: float = 1.0
 const EMPTY_GUTTER_HEADER_HALF_HEIGHT_PIXELS: float = 14.0
 const BASELINE_CENTER_FRACTION: float = 0.5
+const ERROR_LINE_PILL_VERTICAL_PADDING_PIXELS: float = 2.0
+const ERROR_LINE_PILL_HORIZONTAL_INSET_PIXELS: float = 3.0
 # The drag preview pins its top edge exactly on the chosen slot, so the bar must draw above it.
 const DROP_HIGHLIGHT_Z_INDEX: int = 1
 
@@ -55,10 +57,20 @@ class LineNumberGutter extends Control:
 
 	var _is_dark_theme: bool = false
 	var _scale_fraction: float = 1.0
+	var _error_line_numbers: Array[int] = []
 
 	func set_dark_theme(is_dark_theme: bool) -> void:
 		_is_dark_theme = is_dark_theme
 		queue_redraw()
+
+	func set_error_line_numbers(error_line_numbers: Array[int]) -> void:
+		if error_line_numbers == _error_line_numbers:
+			return
+		_error_line_numbers = error_line_numbers.duplicate()
+		queue_redraw()
+
+	func get_error_line_numbers() -> Array[int]:
+		return _error_line_numbers
 
 	func set_scale_fraction(scale_fraction: float) -> void:
 		_scale_fraction = scale_fraction
@@ -104,16 +116,41 @@ class LineNumberGutter extends Control:
 			var local_center_pixels: float = (
 				marker.vertical_center_global_pixels - global_position.y
 			)
+			if _error_line_numbers.has(marker.line_number):
+				_draw_error_line_pill(local_center_pixels)
 			_draw_centered_line_label(str(marker.line_number), local_center_pixels)
+
+	func _resolve_font_size_pixels() -> int:
+		return BetterDotBlocksPaletteTheme.scale_integer_pixels(
+			BetterDotBlocksPaletteTheme.CODE_FONT_SIZE_PIXELS,
+			_scale_fraction
+		)
+
+	## Mirrors the text editor's red error line: a marker the eye finds while scrolling.
+	func _draw_error_line_pill(vertical_center_pixels: float) -> void:
+		var font_size_pixels: int = _resolve_font_size_pixels()
+		var half_height_pixels: float = (
+			_code_font.get_height(font_size_pixels) * BASELINE_CENTER_FRACTION
+			+ ERROR_LINE_PILL_VERTICAL_PADDING_PIXELS
+		)
+		var pill_rect: Rect2 = Rect2(
+			ERROR_LINE_PILL_HORIZONTAL_INSET_PIXELS,
+			vertical_center_pixels - half_height_pixels,
+			size.x - ERROR_LINE_PILL_HORIZONTAL_INSET_PIXELS - ERROR_LINE_PILL_HORIZONTAL_INSET_PIXELS,
+			half_height_pixels + half_height_pixels
+		)
+		draw_rect(pill_rect, BetterDotBlocksPaletteTheme.resolve_error_accent_color(_is_dark_theme))
+
+	func _resolve_line_text_color(line_text: String) -> Color:
+		if line_text.is_valid_int() and _error_line_numbers.has(line_text.to_int()):
+			return BetterDotBlocksPaletteTheme.resolve_error_gutter_text_color(_is_dark_theme)
+		return BetterDotBlocksPaletteTheme.resolve_gutter_text_color(_is_dark_theme)
 
 	func _draw_centered_line_label(
 		line_text: String,
 		vertical_center_pixels: float
 	) -> void:
-		var font_size_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
-			BetterDotBlocksPaletteTheme.CODE_FONT_SIZE_PIXELS,
-			_scale_fraction
-		)
+		var font_size_pixels: int = _resolve_font_size_pixels()
 		var ascent_pixels: float = _code_font.get_ascent(font_size_pixels)
 		var descent_pixels: float = _code_font.get_descent(font_size_pixels)
 		var baseline_vertical_pixels: float = (
@@ -134,7 +171,7 @@ class LineNumberGutter extends Control:
 			HORIZONTAL_ALIGNMENT_RIGHT,
 			available_width_pixels,
 			font_size_pixels,
-			BetterDotBlocksPaletteTheme.resolve_gutter_text_color(_is_dark_theme)
+			_resolve_line_text_color(line_text)
 		)
 
 
@@ -218,6 +255,7 @@ class CanvasLayoutControls extends RefCounted:
 	var block_stack: VBoxContainer = null
 	var drop_highlight_overlay: DropHighlightOverlay = null
 	var root_widgets: Array[BetterDotBlocksBlockWidget] = []
+	var error_display: BetterDotBlocksCanvasErrorDisplay = BetterDotBlocksCanvasErrorDisplay.new()
 
 
 var _layout: CanvasLayoutControls = CanvasLayoutControls.new()
@@ -279,6 +317,7 @@ func apply_visual_theme(is_dark_theme: bool, scale_fraction: float) -> void:
 	_scale_fraction = maxf(0.5, scale_fraction)
 	_apply_canvas_surface_style()
 	_apply_zoom_bar_styles()
+	_layout.error_display.apply_theme(_is_dark_theme, _toolbar_scale_fraction, _scale_fraction)
 	if _layout.gutter != null:
 		var gutter: LineNumberGutter = _layout.gutter
 		gutter.set_dark_theme(is_dark_theme)
@@ -380,6 +419,7 @@ func apply_toolbar_scale(interface_scale_fraction: float) -> void:
 		)
 		_scale_toolbar_button(zoom_button, base_width_pixels)
 	_apply_zoom_bar_styles()
+	_layout.error_display.apply_theme(_is_dark_theme, _toolbar_scale_fraction, _scale_fraction)
 	_update_target_status_strip(_last_selected_container_node_id)
 
 
@@ -539,6 +579,8 @@ func _build_canvas_layout() -> void:
 	var status_button: Button = _create_status_strip_button()
 	status_row.add_child(status_button)
 	_layout.status_button = status_button
+	_layout.error_display.build_status_controls(status_row)
+	_layout.error_display.error_strip_pressed.connect(_handle_error_strip_pressed)
 	_append_zoom_bar(status_row)
 
 	var scroll_area: ScrollContainer = ScrollContainer.new()
@@ -583,6 +625,7 @@ func _populate_editor_columns(editor_columns: HBoxContainer) -> void:
 	block_stack.sort_children.connect(_refresh_gutter_markers)
 	root_drop_zone.add_child(block_stack)
 	_layout.block_stack = block_stack
+	_layout.error_display.attach_overlay(root_drop_zone)
 
 
 func _create_status_strip_button() -> Button:
@@ -779,6 +822,38 @@ func _refresh_gutter_markers() -> void:
 				(stack_child as BetterDotBlocksBlankLineSpacer).collect_line_marker(collected_markers)
 	var gutter: LineNumberGutter = _layout.gutter
 	gutter.set_line_markers(collected_markers)
+	_refresh_error_highlight()
+
+
+func _refresh_error_highlight() -> void:
+	var error_display: BetterDotBlocksCanvasErrorDisplay = _layout.error_display
+	error_display.refresh_highlight(_layout.root_widgets)
+	if _layout.gutter == null:
+		return
+	var gutter_error_line_numbers: Array[int] = error_display.get_highlighted_block_line_numbers().duplicate()
+	if error_display.get_report().has_errors():
+		gutter_error_line_numbers.append_array(error_display.get_report().collect_highlight_line_numbers())
+	_layout.gutter.set_error_line_numbers(gutter_error_line_numbers)
+
+
+## Shows Godot's latest validation result; an empty report clears the strip and outlines.
+func display_script_error_report(report: BetterDotBlocksScriptErrorReport) -> void:
+	_layout.error_display.set_report(report)
+	_refresh_error_highlight()
+
+
+func get_error_display() -> BetterDotBlocksCanvasErrorDisplay:
+	return _layout.error_display
+
+
+func get_gutter_error_line_numbers() -> Array[int]:
+	if _layout.gutter == null:
+		return []
+	return _layout.gutter.get_error_line_numbers()
+
+
+func _handle_error_strip_pressed(_error_line_number: int) -> void:
+	scroll_to_line_number(_layout.error_display.resolve_primary_block_line_number(_layout.root_widgets))
 
 
 func _handle_status_strip_pressed() -> void:

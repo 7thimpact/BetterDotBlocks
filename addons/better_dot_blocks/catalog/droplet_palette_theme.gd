@@ -61,6 +61,19 @@ const TRASH_OVERLAY_COLOR: Color = Color(0.85, 0.22, 0.22, 0.18)
 const TRASH_BORDER_COLOR: Color = Color("#ef5350")
 const DROP_ZONE_HINT_BACKGROUND_COLOR: Color = Color(1.0, 1.0, 1.0, 0.55)
 
+# GDScript error feedback; dark variants are lighter so they keep contrast on dark surfaces.
+const ERROR_ACCENT_COLOR: Color = Color("#d32f2f")
+const DARK_ERROR_ACCENT_COLOR: Color = Color("#ff6b6b")
+const ERROR_STRIP_BACKGROUND_COLOR: Color = Color("#fdecea")
+const DARK_ERROR_STRIP_BACKGROUND_COLOR: Color = Color("#3d2428")
+const ERROR_STRIP_TEXT_COLOR: Color = Color("#a31515")
+const DARK_ERROR_STRIP_TEXT_COLOR: Color = Color("#ffb4ab")
+const ERROR_GUTTER_TEXT_COLOR: Color = Color("#ffffff")
+const DARK_ERROR_GUTTER_TEXT_COLOR: Color = Color("#1d2229")
+const WARNING_MUTED_TEXT_COLOR: Color = Color("#8a6a14")
+const DARK_WARNING_MUTED_TEXT_COLOR: Color = Color("#bfa46a")
+const ERROR_OUTLINE_WIDTH_PIXELS: float = 2.4
+
 # Window-adjusted viewport and palette proportions (Issue #5)
 const PALETTE_DEFAULT_WIDTH_PIXELS: int = 260
 const PALETTE_MINIMUM_WIDTH_PIXELS: int = 220
@@ -79,7 +92,8 @@ const GUTTER_MINIMUM_WIDTH_PIXELS: int = 44
 const CANVAS_PADDING_PIXELS: int = 12
 const PALETTE_DRAWER_PADDING_PIXELS: int = 8
 const BLOCK_STACK_SPACING_PIXELS: int = 1
-const BLANK_LINE_HEIGHT_PIXELS: float = 10.0
+## Tall enough for a gutter line number, so runs of blank lines do not stack their numbers on top of each other.
+const BLANK_LINE_HEIGHT_PIXELS: float = 18.0
 const PALETTE_BLOCK_SPACING_PIXELS: int = 6
 
 const BEVEL_CLIP_PIXELS: float = 3.0
@@ -203,6 +217,26 @@ static func resolve_socket_placeholder_color(is_dark_theme: bool) -> Color:
 
 static func resolve_socket_border_color(is_dark_theme: bool) -> Color:
 	return DARK_SOCKET_BORDER_COLOR if is_dark_theme else SOCKET_BORDER_COLOR
+
+
+static func resolve_error_accent_color(is_dark_theme: bool) -> Color:
+	return DARK_ERROR_ACCENT_COLOR if is_dark_theme else ERROR_ACCENT_COLOR
+
+
+static func resolve_error_strip_background_color(is_dark_theme: bool) -> Color:
+	return DARK_ERROR_STRIP_BACKGROUND_COLOR if is_dark_theme else ERROR_STRIP_BACKGROUND_COLOR
+
+
+static func resolve_error_strip_text_color(is_dark_theme: bool) -> Color:
+	return DARK_ERROR_STRIP_TEXT_COLOR if is_dark_theme else ERROR_STRIP_TEXT_COLOR
+
+
+static func resolve_error_gutter_text_color(is_dark_theme: bool) -> Color:
+	return DARK_ERROR_GUTTER_TEXT_COLOR if is_dark_theme else ERROR_GUTTER_TEXT_COLOR
+
+
+static func resolve_warning_muted_text_color(is_dark_theme: bool) -> Color:
+	return DARK_WARNING_MUTED_TEXT_COLOR if is_dark_theme else WARNING_MUTED_TEXT_COLOR
 
 
 static func resolve_drag_ghost_color(is_dark_theme: bool) -> Color:
