@@ -394,14 +394,24 @@ func collect_line_markers(markers: Array[LineNumberMarker]) -> void:
 	var node_structure: BetterDotBlocksNode.BlockNodeStructure = _model.bound_node.structure
 	if node_structure.is_blank_line:
 		return
-	var marker: LineNumberMarker = LineNumberMarker.new(
-		node_structure.line_number,
-		get_header_vertical_center_global()
-	)
-	markers.append(marker)
+	var code_area: BetterDotBlocksSocketCodeArea = _find_header_code_area()
+	if code_area != null:
+		code_area.collect_line_markers(node_structure.line_number, markers)
+	else:
+		markers.append(LineNumberMarker.new(node_structure.line_number, get_header_vertical_center_global()))
 	for child_widget: BetterDotBlocksBlockWidget in _layout.child_widgets:
 		child_widget.collect_line_markers(markers)
 	_collect_blank_line_markers(markers)
+
+
+## Nullable: the multi-line code socket in this block's own header row, if it has one.
+func _find_header_code_area() -> BetterDotBlocksSocketCodeArea:
+	if _layout.header_row == null:
+		return null
+	for header_child: Node in _layout.header_row.get_children():
+		if header_child is BetterDotBlocksSocketCodeArea:
+			return header_child as BetterDotBlocksSocketCodeArea
+	return null
 
 
 func _collect_blank_line_markers(markers: Array[LineNumberMarker]) -> void:
@@ -1022,6 +1032,9 @@ func _append_socket_if_present(
 	if socket_data.has_nested_block() and not _model.is_palette_preview:
 		header_row.add_child(_create_socket_block_widget(socket_data.nested_block))
 		return
+	if socket_data.current_text.contains("\n") and not socket_data.has_options():
+		header_row.add_child(_create_socket_code_area(socket_data, step_index))
+		return
 	var socket_text_field: LineEdit = _create_socket_line_edit(socket_data, step_index)
 	if not socket_data.has_options():
 		header_row.add_child(socket_text_field)
@@ -1115,6 +1128,35 @@ func _create_socket_line_edit(
 			_handle_socket_text_changed(captured_index, updated_text)
 	)
 	return socket_input
+
+
+func _create_socket_code_area(socket_data: BetterDotBlocksSocketData, socket_index: int) -> BetterDotBlocksSocketCodeArea:
+	var code_area: BetterDotBlocksSocketCodeArea = BetterDotBlocksSocketCodeArea.new()
+	var scaled_font_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+		BetterDotBlocksPaletteTheme.CODE_FONT_SIZE_PIXELS,
+		_style.scale_fraction
+	)
+	code_area.configure(socket_data.current_text, _monospace_font, scaled_font_pixels, not _model.is_palette_preview)
+	var normal_style: StyleBoxFlat = _build_standard_socket_stylebox(
+		BetterDotBlocksPaletteTheme.resolve_socket_border_color(_style.is_dark_theme),
+		BetterDotBlocksPaletteTheme.SOCKET_BORDER_WIDTH_PIXELS
+	)
+	var focus_style: StyleBoxFlat = _build_standard_socket_stylebox(
+		BetterDotBlocksPaletteTheme.ACTIVE_CONTAINER_HIGHLIGHT_COLOR,
+		BetterDotBlocksPaletteTheme.SOCKET_BORDER_WIDTH_PIXELS
+	)
+	code_area.apply_colors(
+		BetterDotBlocksPaletteTheme.resolve_socket_text_color(_style.is_dark_theme),
+		{"normal": normal_style, "read_only": normal_style, "focus": focus_style}
+	)
+	if _model.is_palette_preview:
+		return code_area
+	code_area.focus_entered.connect(func() -> void: block_selected.emit(_model.node_id))
+	code_area.code_changed.connect(
+		func(updated_text: String) -> void:
+			_handle_socket_text_changed(socket_index, updated_text)
+	)
+	return code_area
 
 
 func _apply_socket_typography_and_styles(socket_input: LineEdit) -> Array[StyleBoxFlat]:

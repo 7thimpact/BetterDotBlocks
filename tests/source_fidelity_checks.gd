@@ -34,6 +34,25 @@ func run_checks(assert_true: Callable, assert_equals: Callable) -> void:
 	_verify_new_blocks_follow_space_indentation()
 	_verify_line_scan()
 	_verify_new_block_kinds()
+	_verify_multi_line_code_area()
+
+
+## Multi-line statements are edited in a code area that keeps their lines and numbers each one.
+func _verify_multi_line_code_area() -> void:
+	var code_area: BetterDotBlocksSocketCodeArea = BetterDotBlocksSocketCodeArea.new()
+	code_area.configure("enum Mode {\n\tPATROL,\n}", ThemeDB.fallback_font, 14, true)
+	_assert_equals.call(code_area.get_line_count(), 3, "The code area shows every line of the statement")
+	var markers: Array[BetterDotBlocksBlockWidget.LineNumberMarker] = []
+	code_area.collect_line_markers(4, markers)
+	_assert_equals.call(markers.size(), 3, "Each line of a multi-line statement gets its own gutter number")
+	_assert_true.call(markers[2].line_number == 6 and markers[2].vertical_center_global_pixels > markers[0].vertical_center_global_pixels, "Gutter numbers count down the lines in order")
+	var emitted_texts: Array[String] = []
+	code_area.code_changed.connect(func(updated_text: String) -> void: emitted_texts.append(updated_text))
+	code_area.text = "enum Mode {\n\tPATROL,\n\tCHASE,\n}"
+	code_area.text_changed.emit()
+	_assert_true.call(emitted_texts.size() == 1 and emitted_texts[0].contains("\n\tCHASE,"), "Edits keep newlines and tabs")
+	_assert_true.call(code_area.custom_minimum_size.x > 0.0, "The code area sizes itself to its longest line")
+	code_area.free()
 
 
 ## Lines that used to fall back to raw code now get real blocks.
