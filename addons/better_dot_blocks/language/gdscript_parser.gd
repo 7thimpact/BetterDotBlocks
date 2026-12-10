@@ -6,10 +6,19 @@ extends RefCounted
 const TAB_WIDTH_COLUMNS: int = 4
 
 
+const TRIPLE_QUOTE_DELIMITERS: Array[String] = ['"""', "'''"]
+const COMMENT_PREFIX: String = "#"
+
+
 class LogicalChunk extends RefCounted:
 	var is_blank_line: bool = false
 	var indentation_columns: int = 0
 	var statement_text: String = ""
+	## The line's exact leading whitespace (for a blank line, the whole line).
+	var leading_whitespace: String = ""
+
+	func is_comment() -> bool:
+		return not is_blank_line and statement_text.begins_with(COMMENT_PREFIX)
 
 
 class IndentFrame extends RefCounted:
@@ -17,6 +26,15 @@ class IndentFrame extends RefCounted:
 	var target_blocks: Array[BetterDotBlocksNode] = []
 	## The block whose body this frame fills; empty at the top level.
 	var owner_template_id: String = ""
+	## Nullable: the block whose body this frame fills (null at the top level).
+	var owner_node: BetterDotBlocksNode = null
+	var owner_leading_whitespace: String = ""
+	var has_recorded_body_indentation: bool = false
+
+
+class LineScan extends RefCounted:
+	var bracket_delta: int = 0
+	var open_triple_quote: String = ""
 
 
 class ParseResult extends RefCounted:
@@ -59,7 +77,9 @@ func _collect_logical_chunks(source_code: String) -> Array[LogicalChunk]:
 	while line_index < physical_lines.size():
 		var current_line: String = physical_lines[line_index]
 		if current_line.strip_edges().is_empty():
-			chunks.append(_create_blank_chunk())
+			var blank_chunk: LogicalChunk = _create_blank_chunk()
+			blank_chunk.leading_whitespace = current_line
+			chunks.append(blank_chunk)
 			line_index += 1
 			continue
 		var consumed_count: int = _append_merged_chunk(physical_lines, line_index, chunks)
@@ -82,17 +102,24 @@ func _append_merged_chunk(
 	var chunk: LogicalChunk = LogicalChunk.new()
 	chunk.indentation_columns = _measure_indentation_columns(first_line)
 	var trimmed_first_line: String = _strip_leading_indentation(first_line)
+	chunk.leading_whitespace = first_line.substr(0, first_line.length() - trimmed_first_line.length())
 
 	var accumulated_lines: PackedStringArray = PackedStringArray([trimmed_first_line])
-	var bracket_balance: int = _measure_line_bracket_delta(trimmed_first_line)
+	var line_scan: LineScan = scan_line(trimmed_first_line, "")
+	var bracket_balance: int = line_scan.bracket_delta
 	var has_backslash_continuation: bool = trimmed_first_line.ends_with("\\")
 	var consumed_lines: int = 1
 
-	while (bracket_balance > 0 or has_backslash_continuation) and (start_index + consumed_lines) < physical_lines.size():
+	# A triple-quoted string may hold blank or unindented lines; they belong to the statement.
+	while (
+		(bracket_balance > 0 or has_backslash_continuation or not line_scan.open_triple_quote.is_empty())
+		and (start_index + consumed_lines) < physical_lines.size()
+	):
 		var continuation_line: String = physical_lines[start_index + consumed_lines]
 		accumulated_lines.append(continuation_line)
-		bracket_balance += _measure_line_bracket_delta(continuation_line)
-		has_backslash_continuation = continuation_line.strip_edges().ends_with("\\")
+		line_scan = scan_line(continuation_line, line_scan.open_triple_quote)
+		bracket_balance += line_scan.bracket_delta
+		has_backslash_continuation = line_scan.open_triple_quote.is_empty() and continuation_line.strip_edges().ends_with("\\")
 		consumed_lines += 1
 
 	chunk.statement_text = "\n".join(accumulated_lines)
@@ -109,42 +136,81 @@ func _build_block_hierarchy(
 	root_frame.indentation_columns = 0
 	root_frame.target_blocks = result.root_blocks
 	var frame_stack: Array[IndentFrame] = [root_frame]
-	var pending_blank_count: int = 0
+	var pending_blank_chunks: Array[LogicalChunk] = []
 
 	for chunk_index in range(chunks.size()):
 		var chunk: LogicalChunk = chunks[chunk_index]
 		if chunk.is_blank_line:
-			pending_blank_count += 1
+			pending_blank_chunks.append(chunk)
 			continue
-
-		_unwind_frames_to_columns(frame_stack, chunk.indentation_columns)
-		var active_target: Array[BetterDotBlocksNode] = frame_stack[frame_stack.size() - 1].target_blocks
-		_flush_blank_lines(pending_blank_count, active_target, result)
-		pending_blank_count = 0
+		_unwind_frames_to_columns(frame_stack, _resolve_placement_columns(chunks, chunk_index))
+		var active_frame: IndentFrame = frame_stack[frame_stack.size() - 1]
+		var body_depth: int = frame_stack.size() - 1
+		_flush_blank_lines(pending_blank_chunks, active_frame.target_blocks, body_depth, result)
+		pending_blank_chunks.clear()
+		_record_body_indentation(active_frame, chunk)
 
 		var has_indented_children: bool = _next_non_blank_is_more_indented(chunks, chunk_index, chunk.indentation_columns)
-		result.highest_node_id += 1
-		var code_and_comment: PackedStringArray = split_trailing_comment(chunk.statement_text)
-		var block_node: BetterDotBlocksNode = null
-		var is_inside_match: bool = frame_stack[frame_stack.size() - 1].owner_template_id == BetterDotBlocksPaletteCatalog.TEMPLATE_MATCH
-		if is_inside_match and has_indented_children and catalog != null:
-			block_node = _structure_classifier.build_match_branch(result.highest_node_id, code_and_comment[0], catalog)
-		if block_node == null:
-			block_node = _build_preset_block(result, code_and_comment[0], has_indented_children, catalog)
-		if block_node == null:
-			block_node = _classifier.classify_statement(
-				result.highest_node_id,
-				code_and_comment[0],
-				has_indented_children,
-				catalog
-			)
-			result.highest_node_id = _socket_expander.expand_statement_sockets(block_node, result.highest_node_id)
-		block_node.content.trailing_comment = code_and_comment[1]
-		active_target.append(block_node)
+		var block_node: BetterDotBlocksNode = _build_chunk_block(chunk, has_indented_children, active_frame, catalog, result)
+		if chunk.is_comment():
+			block_node.structure.source_indentation = chunk.leading_whitespace
+			block_node.structure.source_depth = body_depth
+		active_frame.target_blocks.append(block_node)
 		if block_node.structure.has_indent_body:
-			_push_child_frame(frame_stack, chunk.indentation_columns, block_node)
+			_push_child_frame(frame_stack, chunk, block_node)
 
-	_flush_blank_lines(pending_blank_count, result.root_blocks, result)
+	_flush_blank_lines(pending_blank_chunks, result.root_blocks, 0, result)
+
+
+func _build_chunk_block(
+	chunk: LogicalChunk,
+	has_indented_children: bool,
+	active_frame: IndentFrame,
+	catalog: BetterDotBlocksPaletteCatalog,
+	result: ParseResult
+) -> BetterDotBlocksNode:
+	result.highest_node_id += 1
+	var code_and_comment: PackedStringArray = split_trailing_comment(chunk.statement_text)
+	var block_node: BetterDotBlocksNode = null
+	var is_inside_match: bool = active_frame.owner_template_id == BetterDotBlocksPaletteCatalog.TEMPLATE_MATCH
+	if is_inside_match and has_indented_children and catalog != null:
+		block_node = _structure_classifier.build_match_branch(result.highest_node_id, code_and_comment[0], catalog)
+	if block_node == null:
+		block_node = _build_preset_block(result, code_and_comment[0], has_indented_children, catalog)
+	if block_node == null:
+		block_node = _classifier.classify_statement(
+			result.highest_node_id,
+			code_and_comment[0],
+			has_indented_children,
+			catalog
+		)
+		result.highest_node_id = _socket_expander.expand_statement_sockets(block_node, result.highest_node_id)
+	block_node.content.trailing_comment = code_and_comment[1]
+	return block_node
+
+
+## Godot ignores comments when it reads indentation, so a comment joins the body of the code
+## around it: a column-0 comment inside a function stays in that function, and a commented-out
+## line at the end of a body stays in that body.
+static func _resolve_placement_columns(chunks: Array[LogicalChunk], chunk_index: int) -> int:
+	var chunk: LogicalChunk = chunks[chunk_index]
+	if not chunk.is_comment():
+		return chunk.indentation_columns
+	for lookahead_index: int in range(chunk_index + 1, chunks.size()):
+		var candidate_chunk: LogicalChunk = chunks[lookahead_index]
+		if candidate_chunk.is_blank_line or candidate_chunk.is_comment():
+			continue
+		return maxi(chunk.indentation_columns, candidate_chunk.indentation_columns)
+	return chunk.indentation_columns
+
+
+## The first code line of a body sets how far that body is indented past its block's header.
+static func _record_body_indentation(frame: IndentFrame, chunk: LogicalChunk) -> void:
+	if frame.owner_node == null or frame.has_recorded_body_indentation or chunk.is_comment():
+		return
+	frame.has_recorded_body_indentation = true
+	if chunk.leading_whitespace.begins_with(frame.owner_leading_whitespace):
+		frame.owner_node.structure.body_indentation = chunk.leading_whitespace.substr(frame.owner_leading_whitespace.length())
 
 
 ## [code, comment]: `pass # note` becomes ["pass", " # note"]. Whole-line comments and lines
@@ -218,28 +284,33 @@ func _unwind_frames_to_columns(frame_stack: Array[IndentFrame], current_columns:
 
 func _push_child_frame(
 	frame_stack: Array[IndentFrame],
-	parent_columns: int,
+	header_chunk: LogicalChunk,
 	compound_node: BetterDotBlocksNode
 ) -> void:
 	var child_frame: IndentFrame = IndentFrame.new()
-	child_frame.indentation_columns = parent_columns + 1
+	child_frame.indentation_columns = header_chunk.indentation_columns + 1
 	child_frame.target_blocks = compound_node.structure.child_blocks
 	child_frame.owner_template_id = compound_node.identity.template_id
+	child_frame.owner_node = compound_node
+	child_frame.owner_leading_whitespace = header_chunk.leading_whitespace
 	frame_stack.append(child_frame)
 
 
 func _flush_blank_lines(
-	blank_count: int,
+	blank_chunks: Array[LogicalChunk],
 	target_blocks: Array[BetterDotBlocksNode],
+	body_depth: int,
 	result: ParseResult
 ) -> void:
-	for _blank_offset in range(blank_count):
+	for blank_chunk: LogicalChunk in blank_chunks:
 		result.highest_node_id += 1
 		var blank_node: BetterDotBlocksNode = BetterDotBlocksNode.new()
 		blank_node.identity.node_id = result.highest_node_id
 		blank_node.identity.template_id = BetterDotBlocksPaletteCatalog.TEMPLATE_BLANK_LINE
 		blank_node.identity.category_id = BetterDotBlocksPaletteCatalog.CATEGORY_STRUCTURE
 		blank_node.structure.is_blank_line = true
+		blank_node.structure.source_indentation = blank_chunk.leading_whitespace
+		blank_node.structure.source_depth = body_depth
 		target_blocks.append(blank_node)
 
 
@@ -251,6 +322,9 @@ func _next_non_blank_is_more_indented(
 	for lookahead_index in range(current_index + 1, chunks.size()):
 		var candidate_chunk: LogicalChunk = chunks[lookahead_index]
 		if candidate_chunk.is_blank_line:
+			continue
+		# A comment at or left of the header says nothing about its body; Godot skips it too.
+		if candidate_chunk.is_comment() and candidate_chunk.indentation_columns <= current_columns:
 			continue
 		return candidate_chunk.indentation_columns > current_columns
 	return false
@@ -277,19 +351,47 @@ func _strip_leading_indentation(raw_line: String) -> String:
 	return raw_line.substr(start_index)
 
 
-func _measure_line_bracket_delta(line_text: String) -> int:
-	var delta: int = 0
+## Walks one physical line: how much it opens brackets, and which triple-quoted string (if any)
+## is still open at its end. Strings and comments never count as brackets.
+static func scan_line(line_text: String, open_triple_quote: String) -> LineScan:
+	var line_scan: LineScan = LineScan.new()
+	line_scan.open_triple_quote = open_triple_quote
 	var active_quote: String = ""
-	for character_index in range(line_text.length()):
-		var current_character: String = line_text[character_index]
-		active_quote = BetterDotBlocksGdscriptClassifier._advance_quote_state(
-			line_text,
-			character_index,
-			active_quote
-		)
-		if not active_quote.is_empty():
+	var character_index: int = 0
+	while character_index < line_text.length():
+		if not line_scan.open_triple_quote.is_empty():
+			character_index = _skip_past_triple_quote(line_text, character_index, line_scan)
 			continue
-		if current_character == "#":
+		var current_character: String = line_text[character_index]
+		if not active_quote.is_empty():
+			if current_character == active_quote and not BetterDotBlocksGdscriptClassifier._is_character_escaped(line_text, character_index):
+				active_quote = ""
+			character_index += 1
+			continue
+		if current_character == COMMENT_PREFIX:
 			break
-		delta += BetterDotBlocksGdscriptClassifier._bracket_delta(current_character)
-	return delta
+		var triple_candidate: String = line_text.substr(character_index, 3)
+		if TRIPLE_QUOTE_DELIMITERS.has(triple_candidate):
+			line_scan.open_triple_quote = triple_candidate
+			character_index += 3
+			continue
+		if current_character == '"' or current_character == "'":
+			active_quote = current_character
+		else:
+			line_scan.bracket_delta += BetterDotBlocksGdscriptClassifier._bracket_delta(current_character)
+		character_index += 1
+	return line_scan
+
+
+## Returns the index after the closing delimiter, or the line's end while the string stays open.
+static func _skip_past_triple_quote(line_text: String, start_index: int, line_scan: LineScan) -> int:
+	var search_index: int = start_index
+	while true:
+		var closing_index: int = line_text.find(line_scan.open_triple_quote, search_index)
+		if closing_index < 0:
+			return line_text.length()
+		if not BetterDotBlocksGdscriptClassifier._is_character_escaped(line_text, closing_index):
+			line_scan.open_triple_quote = ""
+			return closing_index + 3
+		search_index = closing_index + 1
+	return line_text.length()

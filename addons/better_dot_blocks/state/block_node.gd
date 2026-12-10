@@ -26,6 +26,13 @@ class BlockNodeStructure extends RefCounted:
 	var is_blank_line: bool = false
 	var child_blocks: Array[BetterDotBlocksNode] = []
 	var line_number: int = 1
+	## Whitespace read from the script, so it is written back as it was. For a compound block:
+	## how much deeper than the block its body is indented (a tab, four spaces, two tabs...).
+	var body_indentation: String = ""
+	## For comment and blank lines: their exact leading whitespace and the body depth it was read
+	## at. Comments can sit at any column, so they keep theirs while they stay at that depth.
+	var source_indentation: String = ""
+	var source_depth: int = -1
 
 
 var identity: BlockNodeIdentity = BlockNodeIdentity.new()

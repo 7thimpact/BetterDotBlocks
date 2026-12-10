@@ -462,6 +462,7 @@ func _parse_multiline_expansion(
 		workspace.document.next_node_id
 	)
 	workspace.document.next_node_id = parse_result.highest_node_id + 1
+	BetterDotBlocksGdscriptSerializer.forget_source_whitespace(parse_result.root_blocks)
 	return parse_result.root_blocks
 
 
@@ -557,6 +558,9 @@ func _clone_node_recursive(
 	var cloned_structure: BetterDotBlocksNode.BlockNodeStructure = cloned_node.structure
 	cloned_structure.has_indent_body = original_structure.has_indent_body
 	cloned_structure.is_blank_line = original_structure.is_blank_line
+	cloned_structure.body_indentation = original_structure.body_indentation
+	cloned_structure.source_indentation = original_structure.source_indentation
+	cloned_structure.source_depth = original_structure.source_depth
 	for child_node: BetterDotBlocksNode in original_structure.child_blocks:
 		cloned_structure.child_blocks.append(_clone_node_recursive(workspace, child_node))
 	return cloned_node

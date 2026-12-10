@@ -80,6 +80,8 @@ func _parse_detached_blocks(
 		workspace.document.next_node_id
 	)
 	workspace.document.next_node_id = maxi(workspace.document.next_node_id, parse_result.highest_node_id + 1)
+	# Code from elsewhere may indent with spaces; pasted blocks take this script's indentation.
+	BetterDotBlocksGdscriptSerializer.forget_source_whitespace(parse_result.root_blocks)
 	var meaningful_nodes: Array[BetterDotBlocksNode] = []
 	for parsed_node: BetterDotBlocksNode in parse_result.root_blocks:
 		if not parsed_node.structure.is_blank_line or not meaningful_nodes.is_empty():
