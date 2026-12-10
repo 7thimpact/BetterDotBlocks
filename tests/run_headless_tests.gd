@@ -27,6 +27,7 @@ func _run_frame_dependent_checks() -> void:
 	await preload("res://tests/sizing_theme_checks.gd").new().run(self, _assert_true, _assert_equals)
 	await preload("res://tests/drag_drop_checks.gd").new().run_checks(self, _assert_true, _assert_equals)
 	await _verify_mode_transitions()
+	await _verify_error_display()
 	_print_summary_and_quit()
 
 
@@ -499,6 +500,13 @@ func _verify_mode_transitions() -> void:
 	await transition_checks.run_all_checks()
 	_passed_assertion_count += transition_checks.passed_assertion_count
 	_failed_assertion_count += transition_checks.failed_assertion_count
+
+
+func _verify_error_display() -> void:
+	var error_display_checks: RefCounted = preload("res://tests/error_display_checks.gd").new(self)
+	await error_display_checks.run_all_checks()
+	_passed_assertion_count += error_display_checks.passed_assertion_count
+	_failed_assertion_count += error_display_checks.failed_assertion_count
 
 
 func _assert_true(condition: bool, description: String) -> void:
