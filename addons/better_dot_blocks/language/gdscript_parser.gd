@@ -25,6 +25,9 @@ class ParseResult extends RefCounted:
 var _classifier: BetterDotBlocksGdscriptClassifier = BetterDotBlocksGdscriptClassifier.new()
 var _serializer: BetterDotBlocksGdscriptSerializer = BetterDotBlocksGdscriptSerializer.new()
 var _socket_expander: BetterDotBlocksSocketExpander = BetterDotBlocksSocketExpander.new()
+## Set per parse from the `extends` line, so preset blocks for the script's node type are preferred.
+var _script_node_type: String = ""
+var _extends_regex: RegEx = RegEx.create_from_string("(?m)^extends\\s+([A-Za-z_][A-Za-z0-9_]*)")
 
 
 func parse_source(
@@ -37,6 +40,8 @@ func parse_source(
 	if source_code.is_empty():
 		return result
 
+	var extends_match: RegExMatch = _extends_regex.search(source_code)
+	_script_node_type = extends_match.get_string(1) if extends_match != null else ""
 	var logical_chunks: Array[LogicalChunk] = _collect_logical_chunks(source_code)
 	_build_block_hierarchy(logical_chunks, catalog, result)
 	_serializer.assign_line_numbers_only(result.root_blocks)
@@ -117,14 +122,16 @@ func _build_block_hierarchy(
 		var has_indented_children: bool = _next_non_blank_is_more_indented(chunks, chunk_index, chunk.indentation_columns)
 		result.highest_node_id += 1
 		var code_and_comment: PackedStringArray = split_trailing_comment(chunk.statement_text)
-		var block_node: BetterDotBlocksNode = _classifier.classify_statement(
-			result.highest_node_id,
-			code_and_comment[0],
-			has_indented_children,
-			catalog
-		)
+		var block_node: BetterDotBlocksNode = _build_preset_block(result, code_and_comment[0], has_indented_children, catalog)
+		if block_node == null:
+			block_node = _classifier.classify_statement(
+				result.highest_node_id,
+				code_and_comment[0],
+				has_indented_children,
+				catalog
+			)
+			result.highest_node_id = _socket_expander.expand_statement_sockets(block_node, result.highest_node_id)
 		block_node.content.trailing_comment = code_and_comment[1]
-		result.highest_node_id = _socket_expander.expand_statement_sockets(block_node, result.highest_node_id)
 		active_target.append(block_node)
 		if block_node.structure.has_indent_body:
 			_push_child_frame(frame_stack, chunk.indentation_columns, block_node)
@@ -148,6 +155,50 @@ static func split_trailing_comment(statement_text: String) -> PackedStringArray:
 			return whole_statement
 		return PackedStringArray([code_text, statement_text.substr(code_text.length())])
 	return whole_statement
+
+
+## Rebuilds the preset block that wrote this line, if any; its sockets get the line's values, and
+## sockets outside quotes nest expressions like any other block.
+func _build_preset_block(
+	result: ParseResult,
+	statement_text: String,
+	has_indented_children: bool,
+	catalog: BetterDotBlocksPaletteCatalog
+) -> BetterDotBlocksNode:
+	if catalog == null or statement_text.contains("\n") or statement_text.begins_with("#"):
+		return null
+	var preset_match: BetterDotBlocksPresetStatementMatcher.PresetMatch = catalog.match_preset_statement(
+		statement_text, has_indented_children, _script_node_type
+	)
+	if preset_match == null:
+		return null
+	var block_node: BetterDotBlocksNode = BetterDotBlocksNode.create_from_template(result.highest_node_id, preset_match.template)
+	var id_sequence: BetterDotBlocksExpressionParser.NodeIdSequence = (
+		BetterDotBlocksExpressionParser.NodeIdSequence.new(result.highest_node_id)
+	)
+	var quoted_socket_indices: Array[int] = list_quoted_socket_indices(preset_match.template.format.code_pattern)
+	for socket_index: int in preset_match.socket_texts.size():
+		var socket_entry: BetterDotBlocksSocketData = block_node.content.sockets[socket_index]
+		socket_entry.current_text = preset_match.socket_texts[socket_index]
+		if not quoted_socket_indices.has(socket_index):
+			_socket_expander.nest_parsed_expression(socket_entry, id_sequence)
+	result.highest_node_id = id_sequence.last_allocated_node_id
+	return block_node
+
+
+## Sockets written inside a string literal ("{0}") hold text, not expressions to turn into blocks.
+static func list_quoted_socket_indices(code_pattern: String) -> Array[int]:
+	var quoted_socket_indices: Array[int] = []
+	var active_quote: String = ""
+	for character_index: int in range(code_pattern.length()):
+		active_quote = BetterDotBlocksGdscriptClassifier._advance_quote_state(code_pattern, character_index, active_quote)
+		if active_quote.is_empty() or code_pattern[character_index] != "{":
+			continue
+		var closing_index: int = code_pattern.find("}", character_index)
+		var socket_text: String = code_pattern.substr(character_index + 1, closing_index - character_index - 1)
+		if closing_index > 0 and socket_text.is_valid_int():
+			quoted_socket_indices.append(int(socket_text))
+	return quoted_socket_indices
 
 
 func _unwind_frames_to_columns(frame_stack: Array[IndentFrame], current_columns: int) -> void:

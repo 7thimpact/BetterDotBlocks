@@ -35,6 +35,7 @@ func _run_frame_dependent_checks() -> void:
 	await preload("res://tests/multi_select_checks.gd").new().run_checks(self, _assert_true, _assert_equals)
 	preload("res://tests/trailing_comment_checks.gd").new().run_checks(_assert_true, _assert_equals)
 	await preload("res://tests/yaml_v2_broadcast_checks.gd").new().run_checks(self, _assert_true, _assert_equals)
+	preload("res://tests/preset_recognition_checks.gd").new().run_checks(_assert_true, _assert_equals)
 	await _verify_mode_transitions()
 	await _verify_error_display()
 	_print_summary_and_quit()

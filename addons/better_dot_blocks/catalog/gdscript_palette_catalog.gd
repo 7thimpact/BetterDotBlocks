@@ -109,6 +109,8 @@ var categories: Array[BetterDotBlocksPaletteCategory] = []
 var categories_by_id: Dictionary = {}
 var templates_by_category_id: Dictionary = {}
 var templates_by_id: Dictionary = {}
+## Built on first use and dropped whenever presets change.
+var _preset_statement_matcher: BetterDotBlocksPresetStatementMatcher = null
 var pinned_category: BetterDotBlocksPaletteCategory = BetterDotBlocksPaletteCategory.new(
 	CATEGORY_PINNED,
 	PINNED_CATEGORY_TITLE,
@@ -140,6 +142,18 @@ func find_template_by_id(template_id: String) -> BetterDotBlocksTemplate:
 	if not templates_by_id.has(template_id):
 		return null
 	return templates_by_id[template_id] as BetterDotBlocksTemplate
+
+
+## Null when no preset block wrote this line (see BetterDotBlocksPresetStatementMatcher).
+func match_preset_statement(
+	statement_text: String,
+	has_indented_children: bool,
+	script_node_type: String
+) -> BetterDotBlocksPresetStatementMatcher.PresetMatch:
+	if _preset_statement_matcher == null:
+		_preset_statement_matcher = BetterDotBlocksPresetStatementMatcher.new()
+		_preset_statement_matcher.build_index(self)
+	return _preset_statement_matcher.match_statement(statement_text, has_indented_children, script_node_type)
 
 
 func list_templates_for_category(category_id: String) -> Array[BetterDotBlocksTemplate]:
@@ -724,6 +738,7 @@ static func collect_preset_file_paths(directory_path: String) -> PackedStringArr
 
 
 func load_preset_file(file_path: String) -> void:
+	_preset_statement_matcher = null
 	var yaml_parser: BetterDotBlocksYamlParser = BetterDotBlocksYamlParser.new()
 	var parsed_preset: BetterDotBlocksYamlParser.ParsedPresetResult = yaml_parser.parse_yaml_file(file_path)
 	if not parsed_preset.is_bdbc_preset:
