@@ -2,6 +2,12 @@
 
 **BetterDotBlocks** is a pure-GDScript **Godot 4.3+** `EditorPlugin` (`addons/better_dot_blocks/`) modeled on Code.org's [Droplet](https://github.com/droplet-editor/droplet). It embeds a **Show Blocks / Show Text** mode toggle directly inside Godot's built-in **Script** tab so learners and developers can build real `.gd` scripts visually with draggable Droplet blocks, custom community `.yaml` block presets, and smooth **Melt / Freeze** block-to-text transitions.
 
+## Documentation
+
+- [User Guide](docs/USER_GUIDE.md): installing, views, palette, editing, shortcuts, placement rules, supported GDScript, presets, limitations, troubleshooting.
+- [Architecture](docs/ARCHITECTURE.md): folder map, parse → classify → serialize pipeline, editing model, testing, adding templates.
+- [QoL features](docs/QOL_FEATURES.md)
+
 ## Features
 
 - **Authentic Droplet Block System (`Script` Tab Integration):**
