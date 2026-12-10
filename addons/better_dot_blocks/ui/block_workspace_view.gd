@@ -92,6 +92,9 @@ func _handle_workspace_shortcut(key_event: InputEventKey) -> bool:
 func _handle_navigation_shortcut(key_event: InputEventKey) -> bool:
 	if key_event.is_command_or_control_pressed() or key_event.shift_pressed:
 		return false
+	# A focused palette list, button or dropdown keeps its own arrow, Enter and Escape keys.
+	if not _is_canvas_focused():
+		return false
 	match key_event.keycode:
 		KEY_UP:
 			return _handle_vertical_arrow(key_event, BetterDotBlocksBlockKeyboardNavigator.DIRECTION_UP)
@@ -239,6 +242,14 @@ func _delete_selected_block() -> bool:
 func _is_focus_inside() -> bool:
 	var focus_owner: Control = get_viewport().gui_get_focus_owner()
 	return focus_owner != null and (focus_owner == self or is_ancestor_of(focus_owner))
+
+
+func _is_canvas_focused() -> bool:
+	var focus_owner: Control = get_viewport().gui_get_focus_owner()
+	var canvas_panel: Control = _controls.canvas_panel
+	if focus_owner == null or canvas_panel == null:
+		return false
+	return focus_owner == self or focus_owner == canvas_panel or canvas_panel.is_ancestor_of(focus_owner)
 
 
 func _is_text_field_focused() -> bool:
