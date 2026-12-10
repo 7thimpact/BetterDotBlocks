@@ -14,6 +14,7 @@ const ROUND_TRIP_SOURCES_BY_NAME: Dictionary = {
 	"statement terminators": "func a() -> void:\n\tset_physics_process(true);\n\tprint(1); # done\n\tvar a = 1; var b = 2\n",
 	"commented-out header over indented code": "var x = 1\n#func old():\n\tprint(2)\n",
 	"annotated property with accessors": "@export var count: int = 0:\n\tset(value):\n\t\tcount = value\n@export var active: bool = true: set = set_active\nvar speed := 1.0: get = get_speed\n",
+	"statements over several lines": "func a() -> void:\n\tvar stats := {\n\t\t\"hp\": 1,\n\t}\n\tprint(\"a\",\n\t\t\"b\")\n\tif ready and \\\n\t\t\tvisible:\n\t\tpass\n",
 	"trailing spaces": "func a() -> void:   \n\tpass  \n\tprint(1) \t# note\n",
 	"names in other scripts": "var größe := 1\nfunc 移動() -> void:\n\tgröße += 1\n",
 	"trailing comment at the end of a body": "func a() -> void:\n\tif true:\n\t\tpass\n\t\t# old code\n\tprint(1)\n",
@@ -131,6 +132,11 @@ func _verify_new_block_kinds() -> void:
 	for line_text: String in expected_template_ids_by_line:
 		var root_blocks: Array[BetterDotBlocksNode] = _parse(line_text + "\n")
 		_assert_equals.call(root_blocks[0].identity.template_id, expected_template_ids_by_line[line_text], "Parses into a real block: " + line_text)
+	var wrapped_body: Array[BetterDotBlocksNode] = _parse(ROUND_TRIP_SOURCES_BY_NAME["statements over several lines"])[0].structure.child_blocks
+	_assert_equals.call(wrapped_body[0].identity.template_id, "declare_inferred_variable", "A dictionary over several lines is a variable block")
+	_assert_true.call(wrapped_body[0].content.sockets[1].current_text.contains("\n"), "Its value socket keeps the lines")
+	_assert_equals.call(wrapped_body[1].identity.template_id, BetterDotBlocksPaletteCatalog.TEMPLATE_PRINT, "A call with wrapped arguments is its real block")
+	_assert_equals.call(wrapped_body[2].identity.template_id, BetterDotBlocksPaletteCatalog.TEMPLATE_IF, "A condition continued with a backslash is an if block")
 	var annotated_blocks: Array[BetterDotBlocksNode] = _parse(ROUND_TRIP_SOURCES_BY_NAME["annotated property with accessors"])
 	_assert_equals.call(annotated_blocks[0].identity.template_id, BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATED_PROPERTY, "An @export property with set/get bodies is one block")
 

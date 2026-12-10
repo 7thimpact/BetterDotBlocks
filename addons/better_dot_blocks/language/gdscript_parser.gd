@@ -8,6 +8,8 @@ const TAB_WIDTH_COLUMNS: int = 4
 
 const TRIPLE_QUOTE_DELIMITERS: Array[String] = ['"""', "'''"]
 const COMMENT_PREFIX: String = "#"
+## Private-use character standing in for line breaks while a multi-line statement is classified.
+const LINE_BREAK_STAND_IN: String = "\uE000"
 const STATEMENT_TERMINATOR: String = ";"
 ## Never equal to real leading whitespace, so lines compared against it keep their own.
 const UNMATCHABLE_WHITESPACE: String = "\n"
@@ -188,6 +190,8 @@ func _build_chunk_block(
 		block_node = _structure_classifier.build_match_branch(result.highest_node_id, code_and_comment[0], catalog)
 	if block_node == null:
 		block_node = _build_preset_block(result, code_and_comment[0], has_indented_children, catalog)
+	if block_node == null and code_and_comment[0].contains("\n"):
+		block_node = _classify_multi_line_statement(result.highest_node_id, code_and_comment[0], has_indented_children, catalog)
 	if block_node == null:
 		block_node = _classifier.classify_statement(
 			result.highest_node_id,
@@ -198,6 +202,42 @@ func _build_chunk_block(
 		result.highest_node_id = _socket_expander.expand_statement_sockets(block_node, result.highest_node_id)
 	block_node.content.trailing_comment = code_and_comment[1]
 	return block_node
+
+
+## A statement spread over several lines (a call whose arguments wrap, a dictionary, a condition
+## continued with `\`) is read as its one-line self with each line break held by a stand-in, so
+## `var stats := {⏎...}` becomes a variable block whose value socket keeps the lines. The block is
+## kept only if it writes the statement back exactly; otherwise the lines stay one raw block.
+func _classify_multi_line_statement(
+	node_id: int,
+	statement_text: String,
+	has_indented_children: bool,
+	catalog: BetterDotBlocksPaletteCatalog
+) -> BetterDotBlocksNode:
+	if statement_text.contains(LINE_BREAK_STAND_IN):
+		return null
+	var block_node: BetterDotBlocksNode = _classifier.classify_statement(
+		node_id, statement_text.replace("\n", LINE_BREAK_STAND_IN), has_indented_children, catalog
+	)
+	if block_node.identity.template_id == BetterDotBlocksPaletteCatalog.TEMPLATE_RAW_CODE:
+		return null
+	if not _restore_line_breaks(block_node):
+		return null
+	if BetterDotBlocksGdscriptSerializer.format_block_code(block_node) != statement_text:
+		return null
+	return block_node
+
+
+## False when a line break landed outside a text socket, where it could not be written back.
+static func _restore_line_breaks(block_node: BetterDotBlocksNode) -> bool:
+	for label_segment: String in block_node.content.label_segments:
+		if label_segment.contains(LINE_BREAK_STAND_IN):
+			return false
+	for socket_entry: BetterDotBlocksSocketData in block_node.content.sockets:
+		if socket_entry.has_nested_block() and not _restore_line_breaks(socket_entry.nested_block):
+			return false
+		socket_entry.current_text = socket_entry.current_text.replace(LINE_BREAK_STAND_IN, "\n")
+	return true
 
 
 ## Godot ignores comments when it reads indentation, so a comment joins the body of the code
