@@ -8,7 +8,7 @@ extends RefCounted
 
 const BODY_REQUIRED: int = 1
 const BODY_FORBIDDEN: int = 0
-const IDENTIFIER: String = "([A-Za-z_][A-Za-z0-9_]*)"
+const IDENTIFIER: String = "([\\p{L}_][\\p{L}\\p{N}_]*)"
 
 
 class StructureRule extends RefCounted:
@@ -43,7 +43,7 @@ func _init() -> void:
 	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_PROPERTY, "^var (.+):$", BODY_REQUIRED)
 	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_PROPERTY_SETTER, "^set\\(" + IDENTIFIER + "\\):$", BODY_REQUIRED)
 	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_PROPERTY_GETTER, "^get:$", BODY_REQUIRED)
-	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_CLASS_EXTENDS, "^class " + IDENTIFIER + " extends ([A-Za-z_][A-Za-z0-9_.]*):$", BODY_REQUIRED)
+	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_CLASS_EXTENDS, "^class " + IDENTIFIER + " extends ([\\p{L}_][\\p{L}\\p{N}_.]*):$", BODY_REQUIRED)
 	_add_rule(BetterDotBlocksPaletteCatalog.TEMPLATE_CLASS, "^class " + IDENTIFIER + ":$", BODY_REQUIRED)
 
 

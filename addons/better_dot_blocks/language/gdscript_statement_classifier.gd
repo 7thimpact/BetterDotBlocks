@@ -781,13 +781,7 @@ func _has_trailing_inline_comment(statement_text: String) -> bool:
 func _is_simple_identifier(identifier_text: String) -> bool:
 	if identifier_text.is_empty():
 		return false
-	var first_character: String = identifier_text[0]
-	var has_valid_start: bool = (
-		first_character == "_"
-		or (first_character >= "a" and first_character <= "z")
-		or (first_character >= "A" and first_character <= "Z")
-	)
-	if not has_valid_start:
+	if not BetterDotBlocksExpressionParser.is_identifier_start(identifier_text[0]):
 		return false
 	for character_index in range(1, identifier_text.length()):
 		if not _is_identifier_body_character(identifier_text[character_index]):
@@ -808,12 +802,7 @@ func _is_simple_callable_path(callable_name: String) -> bool:
 
 
 func _is_identifier_body_character(current_character: String) -> bool:
-	return (
-		current_character == "_"
-		or (current_character >= "a" and current_character <= "z")
-		or (current_character >= "A" and current_character <= "Z")
-		or (current_character >= "0" and current_character <= "9")
-	)
+	return BetterDotBlocksExpressionParser.is_identifier_body(current_character)
 
 
 static func _advance_quote_state(

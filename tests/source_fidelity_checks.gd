@@ -14,6 +14,8 @@ const ROUND_TRIP_SOURCES_BY_NAME: Dictionary = {
 	"statement terminators": "func a() -> void:\n\tset_physics_process(true);\n\tprint(1); # done\n\tvar a = 1; var b = 2\n",
 	"commented-out header over indented code": "var x = 1\n#func old():\n\tprint(2)\n",
 	"annotated property with accessors": "@export var count: int = 0:\n\tset(value):\n\t\tcount = value\n@export var active: bool = true: set = set_active\nvar speed := 1.0: get = get_speed\n",
+	"trailing spaces": "func a() -> void:   \n\tpass  \n\tprint(1) \t# note\n",
+	"names in other scripts": "var größe := 1\nfunc 移動() -> void:\n\tgröße += 1\n",
 	"trailing comment at the end of a body": "func a() -> void:\n\tif true:\n\t\tpass\n\t\t# old code\n\tprint(1)\n",
 }
 
@@ -122,6 +124,9 @@ func _verify_new_block_kinds() -> void:
 		"@export var active: bool = true: set = set_active": BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATED_PROPERTY_INLINE_ACCESSORS,
 		"var speed := 1.0: get = get_speed": BetterDotBlocksPaletteCatalog.TEMPLATE_PROPERTY_INLINE_ACCESSORS,
 		"$Buttons/Button_Screen1.hide()": "chained_call_statement",
+		"print(1)   ": BetterDotBlocksPaletteCatalog.TEMPLATE_PRINT,
+		"var größe := 1": "declare_inferred_variable",
+		"名前 = \"x\"": "assign_variable",
 	}
 	for line_text: String in expected_template_ids_by_line:
 		var root_blocks: Array[BetterDotBlocksNode] = _parse(line_text + "\n")

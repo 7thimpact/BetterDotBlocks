@@ -55,7 +55,7 @@ var _serializer: BetterDotBlocksGdscriptSerializer = BetterDotBlocksGdscriptSeri
 var _socket_expander: BetterDotBlocksSocketExpander = BetterDotBlocksSocketExpander.new()
 ## Set per parse from the `extends` line, so preset blocks for the script's node type are preferred.
 var _script_node_type: String = ""
-var _extends_regex: RegEx = RegEx.create_from_string("(?m)^extends\\s+([A-Za-z_][A-Za-z0-9_]*)")
+var _extends_regex: RegEx = RegEx.create_from_string("(?m)^extends\\s+([\\p{L}_][\\p{L}\\p{N}_]*)")
 
 
 func parse_source(
@@ -235,8 +235,17 @@ static func split_trailing_comment(statement_text: String) -> PackedStringArray:
 	var whole_statement: PackedStringArray = [statement_text, ""]
 	if statement_text.contains("\n") or statement_text.begins_with("#"):
 		return whole_statement
-	var code_and_comment: PackedStringArray = _split_comment_suffix(statement_text)
-	return _split_statement_terminator(code_and_comment)
+	var code_and_comment: PackedStringArray = _split_statement_terminator(_split_comment_suffix(statement_text))
+	return _split_trailing_whitespace(code_and_comment)
+
+
+## Spaces left after the code (common in hand-edited files) ride along with the trailing text, so
+## `pass  ` is still a pass block and the spaces are written back as they were.
+static func _split_trailing_whitespace(code_and_comment: PackedStringArray) -> PackedStringArray:
+	var bare_code: String = code_and_comment[0].strip_edges(false, true)
+	if bare_code.is_empty() or bare_code.length() == code_and_comment[0].length():
+		return code_and_comment
+	return PackedStringArray([bare_code, code_and_comment[0].substr(bare_code.length()) + code_and_comment[1]])
 
 
 ## GDScript allows `;` after a statement; it rides along with the trailing text so the line keeps

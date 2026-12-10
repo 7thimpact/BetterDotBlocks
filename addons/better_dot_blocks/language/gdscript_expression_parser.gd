@@ -23,6 +23,19 @@ enum TokenKind {
 }
 
 ## Parenthesised blocks and calls bind tighter than any operator.
+const FIRST_LATIN_LETTER_CODE_POINT: int = 0xC0
+const MULTIPLICATION_SIGN_CODE_POINT: int = 0xD7
+const DIVISION_SIGN_CODE_POINT: int = 0xF7
+## Punctuation, arrows, math and technical symbols, box drawing, CJK punctuation, full-width
+## punctuation and emoji: none of these may start or continue a name.
+const NON_LETTER_CODE_POINT_RANGES: Array[Vector2i] = [
+	Vector2i(0x2000, 0x2BFF),
+	Vector2i(0x3000, 0x303F),
+	Vector2i(0xFE30, 0xFE4F),
+	Vector2i(0xFF00, 0xFF0F),
+	Vector2i(0xFF1A, 0xFF20),
+	Vector2i(0x1F000, 0x1FAFF),
+]
 const ATOMIC_BINDING_POWER: int = 100
 const LOWEST_BINDING_POWER: int = 0
 const NO_MATCHING_BRACKET_INDEX: int = -1
@@ -803,10 +816,23 @@ static func _character_at(text: String, character_index: int) -> String:
 	return text[character_index]
 
 
+## GDScript names may use any script's letters (`var größe`, `var 名前`), so letters past ASCII
+## count too; symbol and punctuation blocks outside ASCII do not.
 static func is_identifier_start(character: String) -> bool:
 	if character.is_empty():
 		return false
-	return character == "_" or (character >= "a" and character <= "z") or (character >= "A" and character <= "Z")
+	if character == "_" or (character >= "a" and character <= "z") or (character >= "A" and character <= "Z"):
+		return true
+	return _is_non_ascii_letter(character.unicode_at(0))
+
+
+static func _is_non_ascii_letter(code_point: int) -> bool:
+	if code_point < FIRST_LATIN_LETTER_CODE_POINT or code_point == MULTIPLICATION_SIGN_CODE_POINT or code_point == DIVISION_SIGN_CODE_POINT:
+		return false
+	for symbol_range: Vector2i in NON_LETTER_CODE_POINT_RANGES:
+		if code_point >= symbol_range.x and code_point <= symbol_range.y:
+			return false
+	return true
 
 
 static func is_identifier_body(character: String) -> bool:
