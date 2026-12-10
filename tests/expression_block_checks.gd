@@ -228,7 +228,7 @@ func _check_declaration_forms() -> void:
 		"static var total = 0": "declare_detailed_variable['static', 'total', '0']",
 		"var  spaced   =  a+b": "declare_detailed_variable['spaced', operator_add['a', 'b']]",
 		"var items: Array[int] = []": "declare_typed_variable['items', 'Array[int]', '[]']",
-		"var speed: float = 1.0: set = _set_speed": "raw_gdscript_line['var speed: float = 1.0: set = _set_speed']",
+		"var speed: float = 1.0: set = _set_speed": "property_inline_accessors['speed: float = 1.0', 'set = _set_speed']",
 		"@tool": "annotation_line['tool']",
 	}
 	for declaration_text: String in expected_trees_by_declaration:

@@ -126,13 +126,16 @@ func _classify_comment(
 		statement_text.begins_with(COMMENT_LINE_PREFIX)
 		and not statement_text.begins_with(DOC_COMMENT_PREFIX)
 	)
-	if not is_standard_comment:
-		return _build_raw_node(assigned_node_id, statement_text, false, catalog)
-
+	# Any other `#` line (`#region`, `#	commented code`, `##text`) is still a comment block,
+	# written back exactly as `#` plus the rest of the line.
+	var template_id: String = BetterDotBlocksPaletteCatalog.TEMPLATE_COMMENT
 	var comment_body: String = statement_text.substr(COMMENT_LINE_PREFIX.length())
+	if not is_standard_comment:
+		template_id = BetterDotBlocksPaletteCatalog.TEMPLATE_COMMENT_TIGHT
+		comment_body = statement_text.substr(1)
 	var comment_node: BetterDotBlocksNode = _instantiate_with_values(
 		assigned_node_id,
-		BetterDotBlocksPaletteCatalog.TEMPLATE_COMMENT,
+		template_id,
 		[comment_body],
 		catalog
 	)
@@ -748,7 +751,9 @@ func _is_valid_chained_receiver(receiver_expression: String) -> bool:
 			continue
 		var current_character: String = receiver_expression[character_index]
 		var bracket_change: int = _bracket_delta(current_character)
-		if nesting_depth == 0 and bracket_change == 0 and not _is_allowed_receiver_root_character(current_character):
+		# `$Path/To/Node` is one node path; elsewhere a bare `/` is division and ends the receiver.
+		var is_node_path_slash: bool = current_character == "/" and (receiver_expression.begins_with("$") or receiver_expression.begins_with("%"))
+		if nesting_depth == 0 and bracket_change == 0 and not is_node_path_slash and not _is_allowed_receiver_root_character(current_character):
 			return false
 		nesting_depth += bracket_change
 		if nesting_depth < 0:

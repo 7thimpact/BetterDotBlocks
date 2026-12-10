@@ -429,6 +429,9 @@ const CLASS_PROBE_SOURCES_BY_TEMPLATE_ID: Dictionary = {
 	BetterDotBlocksPaletteCatalog.TEMPLATE_MATCH: "extends Node2D\nvar state = 0\nfunc _probe():\n\t{code}\n\t\t_:\n\t\t\tpass\n",
 	BetterDotBlocksPaletteCatalog.TEMPLATE_MATCH_BRANCH: "extends Node2D\nenum State { IDLE }\nfunc _probe():\n\tmatch 0:\n\t\t{code}\n\t\t\tpass\n",
 	BetterDotBlocksPaletteCatalog.TEMPLATE_PROPERTY: "extends Node2D\n{code}\n\tget:\n\t\treturn 0\n",
+	BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATED_PROPERTY: "extends Node2D\n{code}\n\tget:\n\t\treturn 0\n",
+	BetterDotBlocksPaletteCatalog.TEMPLATE_PROPERTY_INLINE_ACCESSORS: "extends Node2D\n{code}\nfunc set_health(value: int) -> void:\n\thealth = value\n",
+	BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATED_PROPERTY_INLINE_ACCESSORS: "extends Node2D\n{code}\nfunc set_health(value: int) -> void:\n\thealth = value\n",
 	BetterDotBlocksPaletteCatalog.TEMPLATE_PROPERTY_SETTER: "extends Node2D\nvar health: int = 0:\n\t{code}\n\t\tpass\n",
 	BetterDotBlocksPaletteCatalog.TEMPLATE_PROPERTY_GETTER: "extends Node2D\nvar health: int = 0:\n\t{code}\n\t\treturn 0\n",
 }

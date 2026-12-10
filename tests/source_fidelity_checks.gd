@@ -9,6 +9,11 @@ const ROUND_TRIP_SOURCES_BY_NAME: Dictionary = {
 	"triple-quoted text with blank lines": "func _process(_delta: float) -> void:\n\t$Label.text = \"\"\"%d FPS\n\nRendering:\n%d objects\"\"\" % [1, 2]\n\tpass\n",
 	"space-indented script": "extends Node\n\nfunc _ready() -> void:\n    if true:\n        print(\"hi\")\n    # note\n\nclass Inner:\n  var size := 2\n",
 	"whitespace-only blank line": "func a() -> void:\n\tpass\n\t\n\tpass\n",
+	"comments without a space, region markers and a non-breaking space": "#region Movement\nfunc a() -> void:\n\t#\u00a0note\n\t#_old_call()\n\tpass\n#endregion\n",
+	"comment ending in a backslash": "func a() -> void:\n\t# path\\\n\tpass\n",
+	"statement terminators": "func a() -> void:\n\tset_physics_process(true);\n\tprint(1); # done\n\tvar a = 1; var b = 2\n",
+	"commented-out header over indented code": "var x = 1\n#func old():\n\tprint(2)\n",
+	"annotated property with accessors": "@export var count: int = 0:\n\tset(value):\n\t\tcount = value\n@export var active: bool = true: set = set_active\nvar speed := 1.0: get = get_speed\n",
 	"trailing comment at the end of a body": "func a() -> void:\n\tif true:\n\t\tpass\n\t\t# old code\n\tprint(1)\n",
 }
 
@@ -28,6 +33,23 @@ func run_checks(assert_true: Callable, assert_equals: Callable) -> void:
 	_verify_triple_quoted_text_is_one_block()
 	_verify_new_blocks_follow_space_indentation()
 	_verify_line_scan()
+	_verify_new_block_kinds()
+
+
+## Lines that used to fall back to raw code now get real blocks.
+func _verify_new_block_kinds() -> void:
+	var expected_template_ids_by_line: Dictionary = {
+		"#region Movement": BetterDotBlocksPaletteCatalog.TEMPLATE_COMMENT_TIGHT,
+		"set_physics_process(true);": "call_statement",
+		"@export var active: bool = true: set = set_active": BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATED_PROPERTY_INLINE_ACCESSORS,
+		"var speed := 1.0: get = get_speed": BetterDotBlocksPaletteCatalog.TEMPLATE_PROPERTY_INLINE_ACCESSORS,
+		"$Buttons/Button_Screen1.hide()": "chained_call_statement",
+	}
+	for line_text: String in expected_template_ids_by_line:
+		var root_blocks: Array[BetterDotBlocksNode] = _parse(line_text + "\n")
+		_assert_equals.call(root_blocks[0].identity.template_id, expected_template_ids_by_line[line_text], "Parses into a real block: " + line_text)
+	var annotated_blocks: Array[BetterDotBlocksNode] = _parse(ROUND_TRIP_SOURCES_BY_NAME["annotated property with accessors"])
+	_assert_equals.call(annotated_blocks[0].identity.template_id, BetterDotBlocksPaletteCatalog.TEMPLATE_ANNOTATED_PROPERTY, "An @export property with set/get bodies is one block")
 
 
 func _verify_column_zero_comment_keeps_function_whole() -> void:

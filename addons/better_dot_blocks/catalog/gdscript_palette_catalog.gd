@@ -76,6 +76,8 @@ const TEMPLATE_BREAK: String = "control_break"
 const TEMPLATE_CONTINUE: String = "control_continue"
 
 const TEMPLATE_COMMENT: String = "comment_line"
+## Comments written without a space after `#` (`#region`, `#TODO`, commented-out code).
+const TEMPLATE_COMMENT_TIGHT: String = "comment_line_tight"
 const TEMPLATE_RAW_CODE: String = "raw_gdscript_line"
 const TEMPLATE_BLANK_LINE: String = "blank_line"
 
@@ -102,6 +104,9 @@ const TEMPLATE_MATCH_BRANCH: String = "control_match_branch"
 const TEMPLATE_PROPERTY: String = "property_with_accessors"
 const TEMPLATE_PROPERTY_SETTER: String = "property_setter"
 const TEMPLATE_PROPERTY_GETTER: String = "property_getter"
+const TEMPLATE_ANNOTATED_PROPERTY: String = "annotated_property_with_accessors"
+const TEMPLATE_PROPERTY_INLINE_ACCESSORS: String = "property_inline_accessors"
+const TEMPLATE_ANNOTATED_PROPERTY_INLINE_ACCESSORS: String = "annotated_property_inline_accessors"
 
 const CONFIG_DIRECTORY_PATH: String = "res://addons/better_dot_blocks/config"
 const YAML_EXTENSIONS: PackedStringArray = ["yaml", "yml"]
@@ -625,6 +630,7 @@ func _register_internal_structure_templates() -> void:
 		"# {0}",
 		false
 	)
+	_register_statement(TEMPLATE_COMMENT_TIGHT, CATEGORY_STRUCTURE, ["#", ""], ["region Movement"], "#{0}", false)
 	_register_statement(
 		TEMPLATE_RAW_CODE,
 		CATEGORY_STRUCTURE,
@@ -658,6 +664,9 @@ func _register_class_structure_templates() -> void:
 		[TEMPLATE_PROPERTY, ["var ", ":"], ["health: int = 100"], "var {0}:", true, true],
 		[TEMPLATE_PROPERTY_SETTER, ["set(", "):"], ["value"], "set({0}):", true, true],
 		[TEMPLATE_PROPERTY_GETTER, ["get:"], [], "get:", true, true],
+		[TEMPLATE_ANNOTATED_PROPERTY, ["", " var ", ":"], ["@export", "health: int = 100"], "{0} var {1}:", true, true],
+		[TEMPLATE_PROPERTY_INLINE_ACCESSORS, ["var ", ": ", ""], ["health: int = 100", "set = set_health"], "var {0}: {1}", false, true],
+		[TEMPLATE_ANNOTATED_PROPERTY_INLINE_ACCESSORS, ["", " var ", ": ", ""], ["@export", "health: int = 100", "set = set_health"], "{0} var {1}: {2}", false, false],
 		[TEMPLATE_CLASS_EXTENDS, ["class ", " extends ", ":"], ["Inventory", "RefCounted"], "class {0} extends {1}:", true, true],
 		[TEMPLATE_CLASS, ["class ", ":"], ["Inventory"], "class {0}:", true, false],
 		[TEMPLATE_DOC_COMMENT, ["## ", ""], ["Describes the next declaration."], "## {0}", false, true],

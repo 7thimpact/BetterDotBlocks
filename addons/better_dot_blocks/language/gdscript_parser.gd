@@ -8,6 +8,9 @@ const TAB_WIDTH_COLUMNS: int = 4
 
 const TRIPLE_QUOTE_DELIMITERS: Array[String] = ['"""', "'''"]
 const COMMENT_PREFIX: String = "#"
+const STATEMENT_TERMINATOR: String = ";"
+## Never equal to real leading whitespace, so lines compared against it keep their own.
+const UNMATCHABLE_WHITESPACE: String = "\n"
 
 
 class LogicalChunk extends RefCounted:
@@ -30,11 +33,15 @@ class IndentFrame extends RefCounted:
 	var owner_node: BetterDotBlocksNode = null
 	var owner_leading_whitespace: String = ""
 	var has_recorded_body_indentation: bool = false
+	## The whitespace this body's lines are written with; a line that differs keeps its own.
+	var expected_leading_whitespace: String = ""
 
 
 class LineScan extends RefCounted:
 	var bracket_delta: int = 0
 	var open_triple_quote: String = ""
+	## The line's code (before any comment) ends in `\`, joining the next line to it.
+	var has_backslash_continuation: bool = false
 
 
 class ParseResult extends RefCounted:
@@ -107,7 +114,7 @@ func _append_merged_chunk(
 	var accumulated_lines: PackedStringArray = PackedStringArray([trimmed_first_line])
 	var line_scan: LineScan = scan_line(trimmed_first_line, "")
 	var bracket_balance: int = line_scan.bracket_delta
-	var has_backslash_continuation: bool = trimmed_first_line.ends_with("\\")
+	var has_backslash_continuation: bool = line_scan.has_backslash_continuation
 	var consumed_lines: int = 1
 
 	# A triple-quoted string may hold blank or unindented lines; they belong to the statement.
@@ -119,7 +126,7 @@ func _append_merged_chunk(
 		accumulated_lines.append(continuation_line)
 		line_scan = scan_line(continuation_line, line_scan.open_triple_quote)
 		bracket_balance += line_scan.bracket_delta
-		has_backslash_continuation = line_scan.open_triple_quote.is_empty() and continuation_line.strip_edges().ends_with("\\")
+		has_backslash_continuation = line_scan.has_backslash_continuation
 		consumed_lines += 1
 
 	chunk.statement_text = "\n".join(accumulated_lines)
@@ -135,6 +142,7 @@ func _build_block_hierarchy(
 	var root_frame: IndentFrame = IndentFrame.new()
 	root_frame.indentation_columns = 0
 	root_frame.target_blocks = result.root_blocks
+	root_frame.has_recorded_body_indentation = true
 	var frame_stack: Array[IndentFrame] = [root_frame]
 	var pending_blank_chunks: Array[LogicalChunk] = []
 
@@ -150,9 +158,12 @@ func _build_block_hierarchy(
 		pending_blank_chunks.clear()
 		_record_body_indentation(active_frame, chunk)
 
-		var has_indented_children: bool = _next_non_blank_is_more_indented(chunks, chunk_index, chunk.indentation_columns)
+		# A comment never owns a body: code indented under it belongs to the code around it.
+		var has_indented_children: bool = (
+			not chunk.is_comment() and _next_non_blank_is_more_indented(chunks, chunk_index, chunk.indentation_columns)
+		)
 		var block_node: BetterDotBlocksNode = _build_chunk_block(chunk, has_indented_children, active_frame, catalog, result)
-		if chunk.is_comment():
+		if chunk.is_comment() or chunk.leading_whitespace != active_frame.expected_leading_whitespace:
 			block_node.structure.source_indentation = chunk.leading_whitespace
 			block_node.structure.source_depth = body_depth
 		active_frame.target_blocks.append(block_node)
@@ -209,8 +220,13 @@ static func _record_body_indentation(frame: IndentFrame, chunk: LogicalChunk) ->
 	if frame.owner_node == null or frame.has_recorded_body_indentation or chunk.is_comment():
 		return
 	frame.has_recorded_body_indentation = true
-	if chunk.leading_whitespace.begins_with(frame.owner_leading_whitespace):
-		frame.owner_node.structure.body_indentation = chunk.leading_whitespace.substr(frame.owner_leading_whitespace.length())
+	frame.expected_leading_whitespace = chunk.leading_whitespace
+	var body_step: String = chunk.leading_whitespace.substr(frame.owner_leading_whitespace.length())
+	if chunk.leading_whitespace.begins_with(frame.owner_leading_whitespace) and not body_step.is_empty():
+		frame.owner_node.structure.body_indentation = body_step
+		return
+	# No clean step past the header: every line of this body keeps its exact whitespace.
+	frame.expected_leading_whitespace = UNMATCHABLE_WHITESPACE
 
 
 ## [code, comment]: `pass # note` becomes ["pass", " # note"]. Whole-line comments and lines
@@ -219,6 +235,33 @@ static func split_trailing_comment(statement_text: String) -> PackedStringArray:
 	var whole_statement: PackedStringArray = [statement_text, ""]
 	if statement_text.contains("\n") or statement_text.begins_with("#"):
 		return whole_statement
+	var code_and_comment: PackedStringArray = _split_comment_suffix(statement_text)
+	return _split_statement_terminator(code_and_comment)
+
+
+## GDScript allows `;` after a statement; it rides along with the trailing text so the line keeps
+## its real block. Lines holding several `;`-separated statements stay whole.
+static func _split_statement_terminator(code_and_comment: PackedStringArray) -> PackedStringArray:
+	var code_text: String = code_and_comment[0]
+	if not code_text.ends_with(STATEMENT_TERMINATOR):
+		return code_and_comment
+	var bare_code: String = code_text.trim_suffix(STATEMENT_TERMINATOR).strip_edges(false, true)
+	if bare_code.is_empty() or _has_unquoted_terminator(bare_code):
+		return code_and_comment
+	return PackedStringArray([bare_code, code_text.substr(bare_code.length()) + code_and_comment[1]])
+
+
+static func _has_unquoted_terminator(code_text: String) -> bool:
+	var active_quote: String = ""
+	for character_index: int in range(code_text.length()):
+		active_quote = BetterDotBlocksGdscriptClassifier._advance_quote_state(code_text, character_index, active_quote)
+		if active_quote.is_empty() and code_text[character_index] == STATEMENT_TERMINATOR:
+			return true
+	return false
+
+
+static func _split_comment_suffix(statement_text: String) -> PackedStringArray:
+	var whole_statement: PackedStringArray = [statement_text, ""]
 	var active_quote: String = ""
 	for character_index: int in range(statement_text.length()):
 		active_quote = BetterDotBlocksGdscriptClassifier._advance_quote_state(statement_text, character_index, active_quote)
@@ -358,6 +401,7 @@ static func scan_line(line_text: String, open_triple_quote: String) -> LineScan:
 	line_scan.open_triple_quote = open_triple_quote
 	var active_quote: String = ""
 	var character_index: int = 0
+	var code_end_index: int = line_text.length()
 	while character_index < line_text.length():
 		if not line_scan.open_triple_quote.is_empty():
 			character_index = _skip_past_triple_quote(line_text, character_index, line_scan)
@@ -369,6 +413,7 @@ static func scan_line(line_text: String, open_triple_quote: String) -> LineScan:
 			character_index += 1
 			continue
 		if current_character == COMMENT_PREFIX:
+			code_end_index = character_index
 			break
 		var triple_candidate: String = line_text.substr(character_index, 3)
 		if TRIPLE_QUOTE_DELIMITERS.has(triple_candidate):
@@ -380,6 +425,8 @@ static func scan_line(line_text: String, open_triple_quote: String) -> LineScan:
 		else:
 			line_scan.bracket_delta += BetterDotBlocksGdscriptClassifier._bracket_delta(current_character)
 		character_index += 1
+	var code_text: String = line_text.substr(0, code_end_index).strip_edges(false, true)
+	line_scan.has_backslash_continuation = line_scan.open_triple_quote.is_empty() and active_quote.is_empty() and code_text.ends_with("\\")
 	return line_scan
 
 
