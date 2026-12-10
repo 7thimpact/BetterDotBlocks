@@ -3,6 +3,8 @@ extends RefCounted
 ## set/get, match, static functions, inner classes) parses into real blocks and saves unchanged.
 
 const FIXTURE_PATH: String = "res://tests/fixtures/production_player.gd.txt"
+## Harder layout: multi-line headers, continuations, triple-quoted strings, match patterns.
+const SECOND_FIXTURE_PATH: String = "res://tests/fixtures/production_enemy.gd.txt"
 ## Only multi-line bracketed expressions (a dictionary and a call split over lines) stay raw.
 const MAXIMUM_RAW_BLOCK_COUNT: int = 2
 const EXPECTED_TEMPLATE_IDS: Array[String] = [
@@ -45,6 +47,18 @@ func run_checks(assert_true: Callable, assert_equals: Callable) -> void:
 		"Almost nothing in a production script falls back to raw code"
 	)
 	_verify_match_branches_only_inside_match()
+	_verify_second_fixture()
+
+
+func _verify_second_fixture() -> void:
+	var source: String = FileAccess.get_file_as_string(SECOND_FIXTURE_PATH)
+	var parse_result: BetterDotBlocksGdscriptParser.ParseResult = BetterDotBlocksGdscriptParser.new().parse_source(source, _catalog, 1)
+	var serialized_source: String = BetterDotBlocksGdscriptSerializer.new().serialize_blocks(parse_result.root_blocks)
+	_assert_true.call(not source.is_empty() and serialized_source == source, "Multi-line headers, continuations and match patterns round-trip exactly")
+	var block_counts_by_template_id: Dictionary = {}
+	_count_blocks(parse_result.root_blocks, block_counts_by_template_id)
+	for template_id: String in [BetterDotBlocksPaletteCatalog.TEMPLATE_ENUM_NAMED_COMPACT, BetterDotBlocksPaletteCatalog.TEMPLATE_BREAKPOINT, BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_IF]:
+		_assert_true.call(block_counts_by_template_id.has(template_id), "Compact forms parse into a block: " + template_id)
 
 
 func _verify_match_branches_only_inside_match() -> void:

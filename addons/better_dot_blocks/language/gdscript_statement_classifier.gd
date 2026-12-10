@@ -61,8 +61,9 @@ func classify_statement(
 	has_indented_suite_hint: bool,
 	catalog: BetterDotBlocksPaletteCatalog
 ) -> BetterDotBlocksNode:
+	# A header split over lines (`if (a\n\tand b):`) still owns the indented body after it.
 	if statement_text.contains("\n"):
-		return _build_raw_node(assigned_node_id, statement_text, false, catalog)
+		return _build_raw_node(assigned_node_id, statement_text, has_indented_suite_hint, catalog)
 
 	var structure_match: BetterDotBlocksNode = _structure_classifier.try_classify(
 		assigned_node_id, statement_text, has_indented_suite_hint, catalog

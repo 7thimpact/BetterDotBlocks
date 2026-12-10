@@ -1,0 +1,60 @@
+class_name Enemy extends "res://actors/base_actor.gd"
+
+enum Direction {UP, DOWN}
+enum Mode {
+	PATROL,
+	CHASE,
+}
+
+@export_enum("Slow", "Fast") var speed_mode: int = 0
+@export var target_path: NodePath
+@export_node_path("Node2D") var spawn_path: NodePath
+
+var _cache := {}
+var points: Array[Vector2] = [Vector2.ZERO, Vector2.ONE]
+
+
+@warning_ignore("unused_parameter")
+func _ready():
+	super._ready()
+	super()
+	_cache["hp"] = 10
+	points[0] += Vector2.ONE
+	var tween := create_tween()
+	tween.tween_property(self, "modulate:a", 0.0, 0.5).set_trans(Tween.TRANS_SINE)
+	$AnimatedSprite2D.play("run")
+	await get_tree().process_frame
+	body_entered.connect(func(body): print(body))
+	var alive = true if _cache.has("hp") else false
+	alive = not alive
+	if alive: return
+	breakpoint
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_ESCAPE:
+				get_tree().quit()
+			[1, var second]:
+				print(second)
+			{"name": var enemy_name}:
+				print(enemy_name)
+	for i: int in 10:
+		print(i)
+	if (points.size() > 1
+			and _cache.is_empty()):
+		pass
+	var total = 1 + \
+		2
+	var text := """multi
+line"""
+	return
+
+
+static func helper(a, b):
+	return a + b
+
+
+func get_points() -> Array[Vector2]:
+	return points.duplicate()

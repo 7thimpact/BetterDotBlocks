@@ -385,7 +385,7 @@ func _verify_core_blocks_compile() -> void:
 			checked_template_count += 1
 			var probe_script: GDScript = GDScript.new()
 			probe_script.source_code = _build_core_probe_source(template)
-			if category.category_id == BetterDotBlocksPaletteCatalog.CATEGORY_CLASSES:
+			if category.category_id == BetterDotBlocksPaletteCatalog.CATEGORY_CLASSES or CLASS_PROBE_SOURCES_BY_TEMPLATE_ID.has(template.identity.template_id):
 				probe_script.source_code = _build_class_probe_source(template)
 			if probe_script.reload() != OK:
 				failing_labels.append("".join(template.resolve_palette_segments()))

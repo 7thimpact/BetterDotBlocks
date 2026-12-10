@@ -83,6 +83,11 @@ const TEMPLATE_SIGNAL: String = "signal_declaration"
 const TEMPLATE_SIGNAL_WITH_PARAMETERS: String = "signal_with_parameters"
 const TEMPLATE_ENUM_NAMED: String = "enum_named"
 const TEMPLATE_ENUM_ANONYMOUS: String = "enum_anonymous"
+const TEMPLATE_ENUM_NAMED_COMPACT: String = "enum_named_compact"
+const TEMPLATE_ENUM_ANONYMOUS_COMPACT: String = "enum_anonymous_compact"
+const TEMPLATE_BREAKPOINT: String = "control_breakpoint"
+const TEMPLATE_INLINE_IF: String = "control_inline_if"
+const TEMPLATE_INLINE_ELSE: String = "control_inline_else"
 const TEMPLATE_ANNOTATION: String = "annotation_line"
 const TEMPLATE_ANNOTATION_WITH_ARGUMENTS: String = "annotation_with_arguments"
 const TEMPLATE_DOC_COMMENT: String = "doc_comment_line"
@@ -638,6 +643,11 @@ func _register_class_structure_templates() -> void:
 		[TEMPLATE_SIGNAL, ["signal ", ""], ["died"], "signal {0}", false, true],
 		[TEMPLATE_ENUM_NAMED, ["enum ", " { ", " }"], ["State", "IDLE, RUN, JUMP"], "enum {0} { {1} }", false, true],
 		[TEMPLATE_ENUM_ANONYMOUS, ["enum { ", " }"], ["LEFT = -1, RIGHT = 1"], "enum { {0} }", false, false],
+		[TEMPLATE_ENUM_NAMED_COMPACT, ["enum ", " {", "}"], ["State", "IDLE, RUN"], "enum {0} {{1}}", false, false],
+		[TEMPLATE_ENUM_ANONYMOUS_COMPACT, ["enum {", "}"], ["LEFT, RIGHT"], "enum {{0}}", false, false],
+		[TEMPLATE_BREAKPOINT, ["breakpoint"], [], "breakpoint", false, false],
+		[TEMPLATE_INLINE_IF, ["if ", ": ", ""], ["not is_inside_tree()", "return"], "if {0}: {1}", false, true],
+		[TEMPLATE_INLINE_ELSE, ["else: ", ""], ["pass"], "else: {0}", false, false],
 		[TEMPLATE_ANNOTATION, ["@", ""], ["tool"], "@{0}", false, true],
 		[TEMPLATE_ANNOTATION_WITH_ARGUMENTS, ["@", "(", ")"], ["export_group", "\"Movement\""], "@{0}({1})", false, true],
 		[TEMPLATE_MATCH, ["match ", ":"], ["state"], "match {0}:", true, true],
@@ -660,8 +670,9 @@ func _register_class_structure_templates() -> void:
 		default_values.assign(entry[2])
 		var has_body: bool = entry[4]
 		var shape_kind: int = BetterDotBlocksTemplate.ShapeKind.COMPOUND_INDENT if has_body else BetterDotBlocksTemplate.ShapeKind.STATEMENT
+		var category_id: String = CATEGORY_CONTROL_FLOW if str(entry[0]).begins_with("control_") else CATEGORY_CLASSES
 		var template: BetterDotBlocksTemplate = _create_template(
-			entry[0], CATEGORY_CLASSES, shape_kind, label_segments, default_values, entry[3], has_body
+			entry[0], category_id, shape_kind, label_segments, default_values, entry[3], has_body
 		)
 		_store_template(template, entry[5])
 

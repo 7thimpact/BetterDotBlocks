@@ -15,6 +15,7 @@ const EXPRESSION_SOCKET_INDICES_BY_TEMPLATE_ID: Dictionary = {
 	BetterDotBlocksPaletteCatalog.TEMPLATE_ELIF: [0],
 	BetterDotBlocksPaletteCatalog.TEMPLATE_WHILE: [0],
 	BetterDotBlocksPaletteCatalog.TEMPLATE_MATCH: [0],
+	BetterDotBlocksPaletteCatalog.TEMPLATE_INLINE_IF: [0],
 	BetterDotBlocksPaletteCatalog.TEMPLATE_FOR: [1],
 	BetterDotBlocksPaletteCatalog.TEMPLATE_ASSIGN: [1],
 	BetterDotBlocksPaletteCatalog.TEMPLATE_RETURN_VALUE: [0],
