@@ -549,6 +549,7 @@ func _clone_node_recursive(
 	cloned_content.value_kind = original_content.value_kind
 	cloned_content.label_segments = original_content.label_segments.duplicate()
 	cloned_content.code_pattern = original_content.code_pattern
+	cloned_content.trailing_comment = original_content.trailing_comment
 	for original_socket: BetterDotBlocksSocketData in original_content.sockets:
 		cloned_content.sockets.append(_clone_socket(workspace, original_socket))
 

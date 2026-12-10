@@ -16,6 +16,9 @@ class BlockNodeContent extends RefCounted:
 	var label_segments: Array[String] = []
 	var sockets: Array[BetterDotBlocksSocketData] = []
 	var code_pattern: String = ""
+	## A `# note` written after the code on the same line, kept with its leading spacing so
+	## text round-trips exactly; shown beside the block rather than inside it.
+	var trailing_comment: String = ""
 
 
 class BlockNodeStructure extends RefCounted:

@@ -94,6 +94,7 @@ func retype_variable(
 	if parse_result.root_blocks.size() != 1:
 		return false
 	workspace.document.next_node_id = parse_result.highest_node_id + 1
+	parse_result.root_blocks[0].content.trailing_comment = block_node.content.trailing_comment
 	location.parent_list[location.index_in_parent] = parse_result.root_blocks[0]
 	if workspace.document.selected_node_id == node_id:
 		workspace.document.selected_node_id = parse_result.root_blocks[0].identity.node_id

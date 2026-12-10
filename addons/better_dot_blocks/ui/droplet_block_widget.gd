@@ -525,6 +525,45 @@ func _draw() -> void:
 	)
 	draw_colored_polygon(polygon_points, fill_color)
 	draw_polyline(closed_outline, outline_color, outline_width_pixels, true)
+	_draw_trailing_comment()
+
+
+## Drawn past the block's right edge (controls do not clip their drawing), so the note never
+## widens the block or shifts its sockets.
+func _draw_trailing_comment() -> void:
+	var comment_text: String = get_trailing_comment_text()
+	if comment_text.is_empty() or _layout.header_margin == null:
+		return
+	var font_size_pixels: int = BetterDotBlocksPaletteTheme.scale_integer_pixels(
+		BetterDotBlocksPaletteTheme.CODE_FONT_SIZE_PIXELS,
+		_style.scale_fraction
+	)
+	var header_rect: Rect2 = _layout.header_margin.get_rect()
+	var right_edge_pixels: float = header_rect.end.x if _model.has_indent_body else maxf(header_rect.end.x, size.x)
+	var gap_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
+		BetterDotBlocksPaletteTheme.TRAILING_COMMENT_GAP_PIXELS,
+		_style.scale_fraction
+	)
+	var text_height_pixels: float = _monospace_font.get_height(font_size_pixels)
+	var baseline_pixels: float = (
+		header_rect.get_center().y - text_height_pixels * HALF_EXTENT_FRACTION
+		+ _monospace_font.get_ascent(font_size_pixels)
+	)
+	draw_string(
+		_monospace_font,
+		Vector2(right_edge_pixels + gap_pixels, baseline_pixels),
+		comment_text,
+		HORIZONTAL_ALIGNMENT_LEFT,
+		-1.0,
+		font_size_pixels,
+		BetterDotBlocksPaletteTheme.resolve_trailing_comment_text_color(_style.is_dark_theme)
+	)
+
+
+func get_trailing_comment_text() -> String:
+	if _model.bound_node == null:
+		return ""
+	return _model.bound_node.content.trailing_comment.strip_edges()
 
 
 func _gui_input(input_event: InputEvent) -> void:

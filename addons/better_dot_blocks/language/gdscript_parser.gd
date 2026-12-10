@@ -116,18 +116,38 @@ func _build_block_hierarchy(
 
 		var has_indented_children: bool = _next_non_blank_is_more_indented(chunks, chunk_index, chunk.indentation_columns)
 		result.highest_node_id += 1
+		var code_and_comment: PackedStringArray = split_trailing_comment(chunk.statement_text)
 		var block_node: BetterDotBlocksNode = _classifier.classify_statement(
 			result.highest_node_id,
-			chunk.statement_text,
+			code_and_comment[0],
 			has_indented_children,
 			catalog
 		)
+		block_node.content.trailing_comment = code_and_comment[1]
 		result.highest_node_id = _socket_expander.expand_statement_sockets(block_node, result.highest_node_id)
 		active_target.append(block_node)
 		if block_node.structure.has_indent_body:
 			_push_child_frame(frame_stack, chunk.indentation_columns, block_node)
 
 	_flush_blank_lines(pending_blank_count, result.root_blocks, result)
+
+
+## [code, comment]: `pass # note` becomes ["pass", " # note"]. Whole-line comments and lines
+## spanning several physical lines (where a `#` may sit inside brackets) keep their text whole.
+static func split_trailing_comment(statement_text: String) -> PackedStringArray:
+	var whole_statement: PackedStringArray = [statement_text, ""]
+	if statement_text.contains("\n") or statement_text.begins_with("#"):
+		return whole_statement
+	var active_quote: String = ""
+	for character_index: int in range(statement_text.length()):
+		active_quote = BetterDotBlocksGdscriptClassifier._advance_quote_state(statement_text, character_index, active_quote)
+		if not active_quote.is_empty() or statement_text[character_index] != "#":
+			continue
+		var code_text: String = statement_text.substr(0, character_index).strip_edges(false, true)
+		if code_text.is_empty():
+			return whole_statement
+		return PackedStringArray([code_text, statement_text.substr(code_text.length())])
+	return whole_statement
 
 
 func _unwind_frames_to_columns(frame_stack: Array[IndentFrame], current_columns: int) -> void:

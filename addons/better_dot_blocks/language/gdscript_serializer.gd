@@ -40,7 +40,7 @@ func _append_single_block(
 		return
 
 	var indentation_prefix: String = INDENTATION_UNIT.repeat(indentation_depth)
-	var formatted_code: String = format_block_code(block_node)
+	var formatted_code: String = format_block_code(block_node) + block_node.content.trailing_comment
 	_append_code_lines_with_number(formatted_code, indentation_prefix, structure, output_lines)
 
 	if not structure.has_indent_body:

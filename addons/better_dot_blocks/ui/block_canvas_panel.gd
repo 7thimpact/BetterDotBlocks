@@ -443,6 +443,7 @@ static func append_node_signature_parts(
 	signature_parts.append(block_node.identity.category_id)
 	signature_parts.append(str(block_node.content.shape_kind) + ":" + str(block_node.content.value_kind))
 	signature_parts.append(block_node.content.code_pattern)
+	signature_parts.append(block_node.content.trailing_comment)
 	signature_parts.append("\u001f".join(block_node.content.label_segments))
 	signature_parts.append(str(block_node.structure.has_indent_body) + str(block_node.structure.is_blank_line))
 	for socket_data: BetterDotBlocksSocketData in block_node.content.sockets:

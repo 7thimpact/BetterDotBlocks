@@ -11,6 +11,10 @@ const OPERATORS_COLOR: Color = Color("#a5d6a7")
 const CONTROL_FLOW_COLOR: Color = Color("#ffcc80")
 const STRUCTURE_OR_RAW_COLOR: Color = Color("#cfd8dc")
 const COMMENT_BLOCK_COLOR: Color = Color("#d7dde2")
+## Muted like comments in Godot's text editor, so a note beside a block reads as secondary.
+const TRAILING_COMMENT_TEXT_COLOR: Color = Color("#6a7781")
+const DARK_TRAILING_COMMENT_TEXT_COLOR: Color = Color("#8d9aa5")
+const TRAILING_COMMENT_GAP_PIXELS: int = 10
 
 const MOTION_CATEGORY_COLOR: Color = Color("#7cc0ff")
 const LOOKS_CATEGORY_COLOR: Color = Color("#c39ef3")
@@ -230,6 +234,10 @@ static func resolve_error_strip_background_color(is_dark_theme: bool) -> Color:
 
 static func resolve_error_strip_text_color(is_dark_theme: bool) -> Color:
 	return DARK_ERROR_STRIP_TEXT_COLOR if is_dark_theme else ERROR_STRIP_TEXT_COLOR
+
+
+static func resolve_trailing_comment_text_color(is_dark_theme: bool) -> Color:
+	return DARK_TRAILING_COMMENT_TEXT_COLOR if is_dark_theme else TRAILING_COMMENT_TEXT_COLOR
 
 
 static func resolve_warning_dot_color(is_dark_theme: bool) -> Color:
