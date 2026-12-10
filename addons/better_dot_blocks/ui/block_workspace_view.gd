@@ -101,6 +101,21 @@ func _handle_clipboard_shortcut(key_event: InputEventKey) -> bool:
 	return false
 
 
+## The right-clicked block joins the action: it copies the whole selection when it is part of it,
+## otherwise just itself, and pastes go straight below it.
+func _handle_block_clipboard_action_requested(node_id: int, action_id: int) -> void:
+	if _workspace_state == null:
+		return
+	if not _list_current_selection().has(node_id):
+		var single_selection: Array[int] = [node_id]
+		_apply_selection(node_id, single_selection)
+	if action_id == BetterDotBlocksBlockWidget.CONTEXT_ACTION_COPY_ID:
+		_copy_selection_to_clipboard()
+		return
+	_workspace_state.document.selected_node_id = node_id
+	_paste_clipboard_blocks()
+
+
 func _copy_selection_to_clipboard() -> bool:
 	var copied_source: String = _clipboard_transfer.copy_selection_as_source(_workspace_state)
 	if copied_source.is_empty():
@@ -435,6 +450,7 @@ func _create_canvas_panel() -> BetterDotBlocksCanvasPanel:
 	canvas_panel.drag_group_resolver = _resolve_drag_group
 	canvas_panel.block_duplicate_requested.connect(_handle_block_duplicate_requested)
 	canvas_panel.block_delete_requested.connect(_handle_block_delete_requested)
+	canvas_panel.block_clipboard_action_requested.connect(_handle_block_clipboard_action_requested)
 	canvas_panel.variable_typing_requested.connect(_handle_variable_typing_requested)
 	canvas_panel.zoom_step_requested.connect(_handle_zoom_step_requested)
 	canvas_panel.zoom_reset_requested.connect(_handle_zoom_reset_requested)

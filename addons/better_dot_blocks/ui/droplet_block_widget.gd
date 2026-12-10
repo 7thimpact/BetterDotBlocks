@@ -10,6 +10,8 @@ signal item_dropped_into_socket(drag_payload: Dictionary, target_node_id: int, s
 signal block_selected(node_id: int)
 signal duplicate_requested(node_id: int)
 signal delete_requested(node_id: int)
+## action_id is CONTEXT_ACTION_COPY_ID or CONTEXT_ACTION_PASTE_ID.
+signal clipboard_action_requested(node_id: int, action_id: int)
 signal variable_typing_requested(node_id: int, typing: String)
 signal container_target_toggled(node_id: int)
 signal block_selection_toggled(node_id: int)
@@ -49,6 +51,10 @@ const POP_DURATION_SECONDS: float = 0.14
 
 const CONTEXT_ACTION_DUPLICATE_ID: int = 0
 const CONTEXT_ACTION_DELETE_ID: int = 1
+const CONTEXT_ACTION_COPY_ID: int = 2
+const CONTEXT_ACTION_PASTE_ID: int = 3
+const CONTEXT_LABEL_COPY: String = "Copy as GDScript"
+const CONTEXT_LABEL_PASTE: String = "Paste Below"
 const CONTEXT_LABEL_DUPLICATE: String = "Duplicate Block"
 const CONTEXT_LABEL_DELETE: String = "Delete Block"
 const CONTEXT_LABEL_TYPE_MENU: String = "Variable Type"
@@ -1337,6 +1343,7 @@ func _connect_descendant_widget_signals(descendant_widget: BetterDotBlocksBlockW
 	descendant_widget.block_selected.connect(_forward_child_block_selected)
 	descendant_widget.duplicate_requested.connect(_forward_child_duplicate_requested)
 	descendant_widget.delete_requested.connect(_forward_child_delete_requested)
+	descendant_widget.clipboard_action_requested.connect(_forward_child_clipboard_action_requested)
 	descendant_widget.variable_typing_requested.connect(_forward_child_variable_typing_requested)
 	descendant_widget.block_selection_toggled.connect(block_selection_toggled.emit)
 	descendant_widget.container_target_toggled.connect(
@@ -1442,6 +1449,8 @@ func _open_context_popup_menu() -> void:
 func _populate_context_popup_menu(context_popup: PopupMenu) -> void:
 	context_popup.clear()
 	context_popup.add_item(CONTEXT_LABEL_DUPLICATE, CONTEXT_ACTION_DUPLICATE_ID)
+	context_popup.add_item(CONTEXT_LABEL_COPY, CONTEXT_ACTION_COPY_ID)
+	context_popup.add_item(CONTEXT_LABEL_PASTE, CONTEXT_ACTION_PASTE_ID)
 	context_popup.add_item(CONTEXT_LABEL_DELETE, CONTEXT_ACTION_DELETE_ID)
 	var previous_type_menu: Node = context_popup.get_node_or_null(TYPE_MENU_NODE_NAME)
 	if previous_type_menu != null:
@@ -1491,6 +1500,9 @@ func _handle_context_action_selected(action_id: int) -> void:
 		return
 	if action_id == CONTEXT_ACTION_DELETE_ID:
 		delete_requested.emit(_model.node_id)
+		return
+	if action_id == CONTEXT_ACTION_COPY_ID or action_id == CONTEXT_ACTION_PASTE_ID:
+		clipboard_action_requested.emit(_model.node_id, action_id)
 
 
 func _handle_socket_text_changed(socket_index: int, updated_text: String) -> void:
@@ -1529,6 +1541,10 @@ func _forward_child_duplicate_requested(node_id: int) -> void:
 
 func _forward_child_delete_requested(node_id: int) -> void:
 	delete_requested.emit(node_id)
+
+
+func _forward_child_clipboard_action_requested(node_id: int, action_id: int) -> void:
+	clipboard_action_requested.emit(node_id, action_id)
 
 
 func _forward_child_variable_typing_requested(node_id: int, typing: String) -> void:

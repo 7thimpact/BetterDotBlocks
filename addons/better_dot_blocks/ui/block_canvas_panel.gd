@@ -17,6 +17,7 @@ signal block_group_relocation_requested(node_ids: Array[int], target_container_n
 signal block_duplicate_requested(node_id: int)
 signal variable_typing_requested(node_id: int, typing: String)
 signal block_delete_requested(node_id: int)
+signal block_clipboard_action_requested(node_id: int, action_id: int)
 signal zoom_step_requested(step_count: int)
 signal zoom_reset_requested()
 
@@ -1026,6 +1027,7 @@ func _create_root_block_widget(
 	block_widget.block_selection_toggled.connect(block_selection_toggled.emit)
 	block_widget.duplicate_requested.connect(_handle_widget_duplicate_requested)
 	block_widget.delete_requested.connect(_handle_widget_delete_requested)
+	block_widget.clipboard_action_requested.connect(block_clipboard_action_requested.emit)
 	block_widget.variable_typing_requested.connect(variable_typing_requested.emit)
 	block_widget.resized.connect(_queue_gutter_refresh)
 	return block_widget
