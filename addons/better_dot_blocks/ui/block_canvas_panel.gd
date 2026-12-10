@@ -261,7 +261,7 @@ func render_document_blocks(
 	for block_node: BetterDotBlocksNode in root_blocks:
 		if block_node.structure.is_blank_line:
 			block_stack.add_child(
-				BetterDotBlocksBlockWidget.create_blank_line_spacer(_scale_fraction)
+				BetterDotBlocksBlockWidget.create_blank_line_spacer(_scale_fraction, block_node)
 			)
 			continue
 		var block_widget: BetterDotBlocksBlockWidget = _create_root_block_widget(
@@ -773,6 +773,10 @@ func _refresh_gutter_markers() -> void:
 		if not is_instance_valid(root_widget):
 			continue
 		root_widget.collect_line_markers(collected_markers)
+	if _layout.block_stack != null:
+		for stack_child: Node in _layout.block_stack.get_children():
+			if stack_child is BetterDotBlocksBlankLineSpacer:
+				(stack_child as BetterDotBlocksBlankLineSpacer).collect_line_marker(collected_markers)
 	var gutter: LineNumberGutter = _layout.gutter
 	gutter.set_line_markers(collected_markers)
 

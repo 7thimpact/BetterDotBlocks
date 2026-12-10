@@ -349,6 +349,15 @@ func collect_line_markers(markers: Array[LineNumberMarker]) -> void:
 	markers.append(marker)
 	for child_widget: BetterDotBlocksBlockWidget in _layout.child_widgets:
 		child_widget.collect_line_markers(markers)
+	_collect_blank_line_markers(markers)
+
+
+func _collect_blank_line_markers(markers: Array[LineNumberMarker]) -> void:
+	if _layout.child_stack == null:
+		return
+	for stack_child: Node in _layout.child_stack.get_children():
+		if stack_child is BetterDotBlocksBlankLineSpacer:
+			(stack_child as BetterDotBlocksBlankLineSpacer).collect_line_marker(markers)
 
 
 func collect_transition_snapshots(
@@ -1039,7 +1048,7 @@ func _populate_compound_children(
 ) -> void:
 	for child_node: BetterDotBlocksNode in child_blocks:
 		if child_node.structure.is_blank_line:
-			child_stack.add_child(create_blank_line_spacer(_style.scale_fraction))
+			child_stack.add_child(create_blank_line_spacer(_style.scale_fraction, child_node))
 			continue
 		var child_widget: BetterDotBlocksBlockWidget = _create_nested_child_widget(
 			child_node,
@@ -1093,15 +1102,15 @@ func _append_tongue_spacer() -> void:
 
 
 ## Shared by the canvas so top-level and nested blank lines keep one zoom-scaled height.
-static func create_blank_line_spacer(scale_fraction: float) -> Control:
-	var blank_spacer: Control = Control.new()
-	blank_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+static func create_blank_line_spacer(
+	scale_fraction: float,
+	blank_line_node: BetterDotBlocksNode = null
+) -> BetterDotBlocksBlankLineSpacer:
 	var spacer_height_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
 		BetterDotBlocksPaletteTheme.BLANK_LINE_HEIGHT_PIXELS,
 		scale_fraction
 	)
-	blank_spacer.custom_minimum_size = Vector2(0.0, spacer_height_pixels)
-	return blank_spacer
+	return BetterDotBlocksBlankLineSpacer.new(blank_line_node, spacer_height_pixels)
 
 
 func _build_preview_sockets(

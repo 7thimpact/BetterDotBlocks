@@ -17,10 +17,12 @@ func _init() -> void:
 	_verify_preset_blocks_compile()
 	_verify_preset_runtime_helpers()
 	_verify_multi_file_preset_loading()
+	_verify_variable_declaration_presets()
 	_run_frame_dependent_checks.call_deferred()
 
 
 func _run_frame_dependent_checks() -> void:
+	await _verify_blank_lines_are_numbered()
 	await _verify_canvas_zoom_event_routing()
 	await preload("res://tests/sizing_theme_checks.gd").new().run(self, _assert_true, _assert_equals)
 	await preload("res://tests/drag_drop_checks.gd").new().run_checks(self, _assert_true, _assert_equals)
@@ -397,6 +399,63 @@ func _verify_multi_file_preset_loading() -> void:
 		not catalog.categories_by_id.has("ignored"),
 		"YAML files without BDBC: True are ignored"
 	)
+
+
+func _verify_variable_declaration_presets() -> void:
+	var catalog: BetterDotBlocksPaletteCatalog = BetterDotBlocksPaletteCatalog.new()
+	var declaring_category_count: int = 0
+	for category_id: String in [
+		"variables_node2d", "variables_characterbody2d", "variables_node3d", "variables_characterbody3d",
+		"lists_node2d", "lists_characterbody2d", "lists_node3d", "lists_characterbody3d",
+	]:
+		var first_template: BetterDotBlocksTemplate = catalog.list_templates_for_category(category_id)[0]
+		if first_template.format.code_pattern.begins_with("var {0}"):
+			declaring_category_count += 1
+	_assert_equals(
+		declaring_category_count,
+		8,
+		"Every Scratch Variables/Lists category starts with a block that declares the variable or list"
+	)
+
+
+func _verify_blank_lines_are_numbered() -> void:
+	var catalog: BetterDotBlocksPaletteCatalog = BetterDotBlocksPaletteCatalog.new()
+	var workspace: BetterDotBlocksWorkspaceState = BetterDotBlocksWorkspaceState.new()
+	catalog.populate_workspace_palette(workspace)
+	var adapter: BetterDotBlocksGdscriptAdapter = BetterDotBlocksGdscriptAdapter.new()
+	var initial_blocks: Array[BetterDotBlocksNode] = adapter.parse_source_into_blocks(
+		"extends Node2D\n\nfunc _ready() -> void:\n\tprint(1)\n\n\tprint(2)",
+		catalog
+	)
+	workspace.reset_document_blocks(initial_blocks, adapter.get_last_highest_node_id())
+	root.size = Vector2i(1280, 720)
+	var workspace_view: BetterDotBlocksWorkspaceView = BetterDotBlocksWorkspaceView.new()
+	workspace_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(workspace_view)
+	workspace_view.initialize_workspace(workspace, catalog)
+	await process_frame
+	await process_frame
+	var gutter: Control = _find_gutter(workspace_view.get_canvas_panel())
+	var numbered_lines: Array[int] = []
+	for marker: BetterDotBlocksBlockWidget.LineNumberMarker in gutter.get("_markers"):
+		numbered_lines.append(marker.line_number)
+	numbered_lines.sort()
+	_assert_equals(
+		numbered_lines,
+		[1, 2, 3, 4, 5, 6],
+		"Blank lines between blocks keep their line numbers, top level and nested"
+	)
+	workspace_view.free()
+
+
+func _find_gutter(search_root: Node) -> Control:
+	for child_node: Node in search_root.get_children():
+		if child_node is BetterDotBlocksCanvasPanel.LineNumberGutter:
+			return child_node as Control
+		var nested_match: Control = _find_gutter(child_node)
+		if nested_match != null:
+			return nested_match
+	return null
 
 
 func _write_text_file(file_path: String, file_text: String) -> void:

@@ -682,6 +682,53 @@ func _draw_line_texts(code_side_fraction: float, block_presence_fraction: float)
 			continue
 		draw_string(_sources.font, baseline_pixels, line_item.code_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size_pixels, text_color)
 		_draw_line_number(line_item.line_number, gutter_right_pixels, baseline_pixels.y, font_size_pixels, line_number_color)
+	_draw_blank_line_numbers(code_side_fraction, font_size_pixels, gutter_right_pixels, line_number_color)
+
+
+# Blank lines have no text to animate, but both views number them, so their numbers travel
+# with the lines around them instead of vanishing for the length of the animation.
+func _draw_blank_line_numbers(
+	code_side_fraction: float,
+	font_size_pixels: int,
+	gutter_right_pixels: float,
+	line_number_color: Color
+) -> void:
+	var baselines_by_line_number: Dictionary = {}
+	for line_item: BetterDotBlocksTransitionLayout.TransitionLineItem in _animated_items:
+		baselines_by_line_number[line_item.line_number] = line_item.block_baseline_pixels.lerp(
+			line_item.code_baseline_pixels,
+			code_side_fraction
+		).y
+	var animated_line_numbers: Array = baselines_by_line_number.keys()
+	animated_line_numbers.sort()
+	for pair_index: int in range(animated_line_numbers.size() - 1):
+		var upper_line_number: int = animated_line_numbers[pair_index]
+		var lower_line_number: int = animated_line_numbers[pair_index + 1]
+		_draw_numbers_between_lines(
+			upper_line_number,
+			lower_line_number,
+			baselines_by_line_number,
+			font_size_pixels,
+			gutter_right_pixels,
+			line_number_color
+		)
+
+
+func _draw_numbers_between_lines(
+	upper_line_number: int,
+	lower_line_number: int,
+	baselines_by_line_number: Dictionary,
+	font_size_pixels: int,
+	gutter_right_pixels: float,
+	line_number_color: Color
+) -> void:
+	var upper_baseline_pixels: float = baselines_by_line_number[upper_line_number]
+	var lower_baseline_pixels: float = baselines_by_line_number[lower_line_number]
+	var line_gap_count: int = lower_line_number - upper_line_number
+	for missing_line_number: int in range(upper_line_number + 1, lower_line_number):
+		var gap_fraction: float = float(missing_line_number - upper_line_number) / float(line_gap_count)
+		var baseline_pixels: float = lerpf(upper_baseline_pixels, lower_baseline_pixels, gap_fraction)
+		_draw_line_number(missing_line_number, gutter_right_pixels, baseline_pixels, font_size_pixels, line_number_color)
 
 
 func _draw_line_number(

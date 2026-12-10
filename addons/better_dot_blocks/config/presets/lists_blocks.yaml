@@ -1,13 +1,14 @@
 BDBC: True
 # Lists PenguinMod category (14 blocks, exact Lists.txt order) converted to GDScript 4.x, same format as motion_blocks.yaml.
 # One entry per block per node-type category (4 x 14 = 56); entry keys keep the exact block label; multi-statement snippets use | literals.
-# LISTS: lists compile to GDScript Array identifiers (marker substitutes to the identifier, default my_list); the loader declares
-#   each list, e.g. `var my_list := []`. GDScript Arrays are by-reference, so append/clear/insert mutate the declared list.
+# LISTS: lists compile to GDScript Array identifiers (marker substitutes to the identifier, default my_list); declare each
+#   list first with the 'make a list' block (`var my_list: Array = []`). GDScript Arrays are by-reference, so append/clear/insert mutate the declared list.
 # INDEXES: Scratch lists are 1-based, GDScript Arrays 0-based - snippets shift by -1 (delete, item, exists).
 # show/hide list = Scratch's stage monitor UI -> null.
 
 Categories:
   Lists Node2D:
+    N2D make a list (): var ([INPUT,my_list]): Array = []  # declares the list (Scratch's Make a List); place it at the top level, outside any func, to share it between functions
     N2D (): ([INPUT,my_list])  # reporter (value block); substitutes to the list identifier (an Array)
     N2D add () to (): ([INPUT,my_list]).append("([INPUT,thing])")  # appends at the end, like Scratch
     N2D amount of () in (): ([INPUT,my_list]).count("([INPUT,thing])")  # reporter; Array.count() counts equal items
@@ -24,6 +25,7 @@ Categories:
     N2D show list (): null  # stage monitor UI; closest alternative: show a Label/ItemList bound to the list
 
   Lists CharacterBody2D:
+    CB2D make a list (): var ([INPUT,my_list]): Array = []  # declares the list (Scratch's Make a List); place it at the top level, outside any func, to share it between functions
     CB2D (): ([INPUT,my_list])  # reporter (value block); substitutes to the list identifier (an Array)
     CB2D add () to (): ([INPUT,my_list]).append("([INPUT,thing])")  # appends at the end, like Scratch
     CB2D amount of () in (): ([INPUT,my_list]).count("([INPUT,thing])")  # reporter; Array.count() counts equal items
@@ -40,6 +42,7 @@ Categories:
     CB2D show list (): null  # stage monitor UI; closest alternative: show a Label/ItemList bound to the list
 
   Lists Node3D:
+    N3D make a list (): var ([INPUT,my_list]): Array = []  # declares the list (Scratch's Make a List); place it at the top level, outside any func, to share it between functions
     N3D (): ([INPUT,my_list])  # reporter (value block); substitutes to the list identifier (an Array)
     N3D add () to (): ([INPUT,my_list]).append("([INPUT,thing])")  # appends at the end, like Scratch
     N3D amount of () in (): ([INPUT,my_list]).count("([INPUT,thing])")  # reporter; Array.count() counts equal items
@@ -56,6 +59,7 @@ Categories:
     N3D show list (): null  # stage monitor UI; closest alternative: show a Label/ItemList bound to the list
 
   Lists CharacterBody3D:
+    CB3D make a list (): var ([INPUT,my_list]): Array = []  # declares the list (Scratch's Make a List); place it at the top level, outside any func, to share it between functions
     CB3D (): ([INPUT,my_list])  # reporter (value block); substitutes to the list identifier (an Array)
     CB3D add () to (): ([INPUT,my_list]).append("([INPUT,thing])")  # appends at the end, like Scratch
     CB3D amount of () in (): ([INPUT,my_list]).count("([INPUT,thing])")  # reporter; Array.count() counts equal items
