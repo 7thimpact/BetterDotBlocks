@@ -121,6 +121,7 @@ func run_checks(scene_tree: SceneTree, assert_true: Callable, assert_equals: Cal
 	await _check_nested_block_dragged_to_palette_is_deleted()
 	await _check_editing_nested_socket_text_updates_code()
 	await _check_statement_stacking_into_nested_body()
+	await _check_error_outline_skips_nested_value_blocks()
 
 
 # --- Parsing ------------------------------------------------------------------------------------
@@ -429,6 +430,25 @@ func _check_statement_stacking_into_nested_body() -> void:
 		mounted,
 		"\tif (50 != my_variable):\n\t\tprint(score)\n\t\tprint(my_variable + 1, \"a\")\n",
 		"A statement block stacks into an if body below its first line"
+	)
+	_unmount(mounted)
+
+
+func _check_error_outline_skips_nested_value_blocks() -> void:
+	var mounted: MountedWorkspace = await _mount_workspace(NESTING_SOURCE_LINES)
+	var if_widget: BetterDotBlocksBlockWidget = _find_canvas_widget(mounted, "if (50 != my_variable):")
+	var error_report: BetterDotBlocksScriptErrorReport = BetterDotBlocksScriptErrorReport.new()
+	error_report.first_error_line_number = if_widget.get_bound_node().structure.line_number
+	error_report.error_count = 1
+	error_report.error_line_numbers = [error_report.first_error_line_number]
+	var canvas_panel: BetterDotBlocksCanvasPanel = mounted.view.get_canvas_panel()
+	canvas_panel.display_script_error_report(error_report)
+	await _settle_frames()
+	var outline_rects: Array[Rect2] = canvas_panel._layout.error_display.get_highlight_rects_global()
+	var if_header_rect: Rect2 = Rect2(if_widget.global_position, if_widget.get_combined_minimum_size())
+	_assert_true.call(
+		outline_rects.size() == 1 and outline_rects[0].encloses(Rect2(if_header_rect.position, Vector2(if_header_rect.size.x, 1.0))),
+		"An error on a line with nested value blocks outlines the line's statement block, not a nested block"
 	)
 	_unmount(mounted)
 
