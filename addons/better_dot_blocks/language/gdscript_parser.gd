@@ -187,7 +187,7 @@ func _build_preset_block(
 	var quoted_socket_indices: Array[int] = list_quoted_socket_indices(preset_match.template.format.code_pattern)
 	for socket_index: int in preset_match.socket_texts.size():
 		var socket_entry: BetterDotBlocksSocketData = block_node.content.sockets[socket_index]
-		socket_entry.current_text = preset_match.socket_texts[socket_index]
+		socket_entry.assign_code_text(preset_match.socket_texts[socket_index])
 		# A chosen dropdown option stays a dropdown instead of turning into expression blocks.
 		var is_chosen_option: bool = not socket_entry.find_selected_option_label().is_empty()
 		if not quoted_socket_indices.has(socket_index) and not is_chosen_option:

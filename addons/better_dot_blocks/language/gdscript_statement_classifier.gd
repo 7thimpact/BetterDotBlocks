@@ -557,7 +557,7 @@ func _instantiate_with_values(
 	var assigned_count: int = mini(sockets.size(), socket_values.size())
 	for socket_index in range(assigned_count):
 		var socket_entry: BetterDotBlocksSocketData = sockets[socket_index]
-		socket_entry.current_text = socket_values[socket_index]
+		socket_entry.assign_code_text(socket_values[socket_index])
 	return created_node
 
 

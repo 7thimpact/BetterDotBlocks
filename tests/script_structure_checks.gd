@@ -48,6 +48,19 @@ func run_checks(assert_true: Callable, assert_equals: Callable) -> void:
 	)
 	_verify_match_branches_only_inside_match()
 	_verify_second_fixture()
+	_verify_empty_code_sockets_show_no_sample()
+
+
+## An empty argument list read from code must not show a template sample such as "hello".
+func _verify_empty_code_sockets_show_no_sample() -> void:
+	var source: String = "func _ready():\n\tsuper._ready()\n"
+	var parse_result: BetterDotBlocksGdscriptParser.ParseResult = BetterDotBlocksGdscriptParser.new().parse_source(source, _catalog, 1)
+	var function_node: BetterDotBlocksNode = parse_result.root_blocks[0]
+	var call_node: BetterDotBlocksNode = function_node.structure.child_blocks[0]
+	for checked_node: BetterDotBlocksNode in [function_node, call_node]:
+		for socket_entry: BetterDotBlocksSocketData in checked_node.content.sockets:
+			if socket_entry.current_text.is_empty() and not socket_entry.has_nested_block():
+				_assert_equals.call(socket_entry.placeholder_text, "", "Empty code socket shows no sample value: " + checked_node.identity.template_id)
 
 
 func _verify_second_fixture() -> void:

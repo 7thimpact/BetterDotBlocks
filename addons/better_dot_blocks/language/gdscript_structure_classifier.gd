@@ -87,7 +87,7 @@ func _build_node(
 	var template: BetterDotBlocksTemplate = catalog.find_template_by_id(template_id)
 	var created_node: BetterDotBlocksNode = BetterDotBlocksNode.create_from_template(assigned_node_id, template)
 	for capture_index: int in range(1, rule_match.get_group_count() + 1):
-		created_node.content.sockets[capture_index - 1].current_text = rule_match.get_string(capture_index)
+		created_node.content.sockets[capture_index - 1].assign_code_text(rule_match.get_string(capture_index))
 	if template_id == BetterDotBlocksPaletteCatalog.TEMPLATE_DOC_COMMENT or template_id == BetterDotBlocksPaletteCatalog.TEMPLATE_DOC_COMMENT_BLANK:
 		created_node.identity.category_id = BetterDotBlocksGdscriptClassifier.COMMENT_CATEGORY_ID
 		created_node.content.shape_kind = BetterDotBlocksTemplate.ShapeKind.COMMENT_LINE

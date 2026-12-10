@@ -44,6 +44,16 @@ static func find_option_label(expressions_by_label: Dictionary, socket_text: Str
 	return ""
 
 
+## Fills a template-built socket with code read from a script. When that code leaves the socket
+## empty, the template's sample value (such as "hello") stops showing as grey text, because in
+## real code it would read as an argument that is not there. Descriptive hints stay.
+func assign_code_text(code_text: String) -> void:
+	var template_default_text: String = current_text
+	current_text = code_text
+	if code_text.strip_edges().is_empty() and placeholder_text == template_default_text:
+		placeholder_text = ""
+
+
 ## Puts a value block into the socket; the text is cleared so stale text never resurfaces.
 func nest_block(value_block: BetterDotBlocksNode) -> void:
 	nested_block = value_block
