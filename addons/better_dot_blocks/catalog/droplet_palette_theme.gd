@@ -92,7 +92,8 @@ const GUTTER_MINIMUM_WIDTH_PIXELS: int = 44
 const CANVAS_PADDING_PIXELS: int = 12
 const PALETTE_DRAWER_PADDING_PIXELS: int = 8
 const BLOCK_STACK_SPACING_PIXELS: int = 1
-const BLANK_LINE_HEIGHT_PIXELS: float = 10.0
+## Tall enough for a gutter line number, so runs of blank lines do not stack their numbers on top of each other.
+const BLANK_LINE_HEIGHT_PIXELS: float = 18.0
 const PALETTE_BLOCK_SPACING_PIXELS: int = 6
 
 const BEVEL_CLIP_PIXELS: float = 3.0
