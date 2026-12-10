@@ -72,6 +72,7 @@ func run_all_checks() -> void:
 	await _verify_real_clock_playback_finishes()
 	await _verify_instant_switch_without_animation()
 	await _verify_socket_edit_preserves_code_edit_state()
+	await _verify_block_view_undo_and_redo()
 	_verify_line_patcher_edge_cases()
 
 
@@ -270,6 +271,41 @@ func _verify_real_clock_playback_finishes() -> void:
 		waited_frame_count += 1
 	_assert_finished_in_view(harness, true, "Frame-driven Freeze")
 	await _dispose_harness(harness)
+
+
+func _verify_block_view_undo_and_redo() -> void:
+	var harness: EditorHarness = await _build_harness(SAMPLE_SOURCE, false)
+	harness.bridge.set_block_mode_enabled(true)
+	var original_text: String = harness.code_edit.text
+	var deleted_node: BetterDotBlocksNode = _find_first_nested_block(harness.workspace_state.document.root_blocks)
+	harness.workspace_state.document.selected_node_id = deleted_node.identity.node_id
+	harness.workspace_view.get_canvas_panel().grab_focus()
+	_push_key(KEY_DELETE, false, false)
+	var edited_text: String = harness.code_edit.text
+	_assert_true(edited_text != original_text, "Delete in block view removes the selected block from the script")
+	_push_key(KEY_Z, true, false)
+	_assert_equals(harness.code_edit.text, original_text, "Ctrl+Z in block view undoes the last block edit")
+	_assert_equals(
+		BetterDotBlocksGdscriptAdapter.new().serialize_blocks_into_source(
+			harness.workspace_state.document.root_blocks
+		),
+		original_text,
+		"Undo rebuilds the blocks from the restored script"
+	)
+	_push_key(KEY_Z, true, true)
+	_assert_equals(harness.code_edit.text, edited_text, "Ctrl+Shift+Z in block view redoes it")
+	_push_key(KEY_Y, true, false)
+	_assert_equals(harness.code_edit.text, edited_text, "Redo with nothing left to redo changes nothing")
+	await _dispose_harness(harness)
+
+
+func _push_key(keycode: Key, is_command_pressed: bool, is_shift_pressed: bool) -> void:
+	var key_event: InputEventKey = InputEventKey.new()
+	key_event.keycode = keycode
+	key_event.pressed = true
+	key_event.command_or_control_autoremap = is_command_pressed
+	key_event.shift_pressed = is_shift_pressed
+	_scene_tree.root.push_input(key_event)
 
 
 func _verify_instant_switch_without_animation() -> void:

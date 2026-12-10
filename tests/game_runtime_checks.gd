@@ -136,13 +136,13 @@ func _verify_delete_key_removes_selected_block(catalog: BetterDotBlocksPaletteCa
 	workspace.document.selected_node_id = first_print_id
 	view.get_canvas_panel().focus_mode = Control.FOCUS_ALL
 	view.get_canvas_panel().grab_focus()
-	view._unhandled_key_input(_create_key_press(KEY_DELETE))
+	_scene_tree.root.push_input(_create_key_press(KEY_DELETE))
 	_assert_equals.call(
 		function_block.structure.child_blocks.size(),
 		1,
 		"Delete removes the selected block, as the README promises"
 	)
-	view._unhandled_key_input(_create_key_press(KEY_DELETE))
+	_scene_tree.root.push_input(_create_key_press(KEY_DELETE))
 	_assert_equals.call(
 		function_block.structure.child_blocks.size(),
 		1,

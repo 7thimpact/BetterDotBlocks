@@ -277,6 +277,8 @@ func _init() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	mouse_filter = Control.MOUSE_FILTER_PASS
+	# Focusable so selecting a block can pull keyboard focus away from other editor docks.
+	focus_mode = Control.FOCUS_CLICK
 	_apply_canvas_surface_style()
 	_build_canvas_layout()
 	_update_target_status_strip(BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID)

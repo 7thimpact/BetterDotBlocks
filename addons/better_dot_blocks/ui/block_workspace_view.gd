@@ -4,8 +4,13 @@ extends HSplitContainer
 ## Split-pane Droplet workspace pairing the 2-column category palette with the line-numbered canvas.
 
 signal blocks_modified()
+## Block view has no history of its own: the bridge steps the script's CodeEdit history instead.
+signal history_step_requested(is_redo: bool)
 
 const FALLBACK_INTERFACE_SCALE_FRACTION: float = 1.0
+const HISTORY_DIRECTION_NONE: int = 0
+const HISTORY_DIRECTION_UNDO: int = 1
+const HISTORY_DIRECTION_REDO: int = 2
 const EMPTY_PINNED_MESSAGE: String = "Nothing pinned yet. Right-click any block and choose \"Pin to Pinned\" to keep it here."
 const NO_SEARCH_RESULTS_MESSAGE_FORMAT: String = "No blocks match \"%s\"."
 
@@ -48,34 +53,68 @@ func _notification(what_notification: int) -> void:
 		_update_palette_split()
 
 
-## Runs in _input because the hidden script editor's own Find shortcut would otherwise take Ctrl+F.
+## Runs in _input because the editor's own Find, Undo and Delete shortcuts would otherwise take
+## these keys while the hidden script text editor still owns them.
 func _input(input_event: InputEvent) -> void:
-	if not is_visible_in_tree() or not _is_search_shortcut(input_event):
-		return
-	if not _is_pointer_or_focus_inside():
-		return
-	focus_palette_search()
-	get_viewport().set_input_as_handled()
-
-
-## Unhandled, so a focused socket or search field keeps Backspace and Delete for its own text.
-func _unhandled_key_input(input_event: InputEvent) -> void:
 	if _workspace_state == null or not is_visible_in_tree():
 		return
-	if not _is_delete_key(input_event) or not _is_pointer_or_focus_inside():
-		return
-	var selected_node_id: int = _workspace_state.document.selected_node_id
-	if selected_node_id == BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID:
-		return
-	get_viewport().set_input_as_handled()
-	_handle_block_delete_requested(selected_node_id)
-
-
-static func _is_delete_key(input_event: InputEvent) -> bool:
 	var key_event: InputEventKey = input_event as InputEventKey
-	if key_event == null or not key_event.pressed or key_event.echo:
+	if key_event == null or not key_event.pressed:
+		return
+	if _handle_workspace_shortcut(key_event):
+		get_viewport().set_input_as_handled()
+
+
+func _handle_workspace_shortcut(key_event: InputEventKey) -> bool:
+	if _is_search_shortcut(key_event) and _is_pointer_or_focus_inside():
+		focus_palette_search()
+		return true
+	# Editing keys only act on blocks once the user is working in the block view, and never
+	# while a socket or the search field is focused, which keep their own text undo and delete.
+	if not _is_focus_inside() or _is_text_field_focused():
+		return false
+	var history_direction: int = resolve_history_direction(key_event)
+	if history_direction != HISTORY_DIRECTION_NONE:
+		history_step_requested.emit(history_direction == HISTORY_DIRECTION_REDO)
+		return true
+	if _is_delete_key(key_event):
+		return _delete_selected_block()
+	return false
+
+
+## Ctrl+Z undoes; Ctrl+Shift+Z and Ctrl+Y redo (Cmd on macOS), matching Godot's script editor.
+static func resolve_history_direction(key_event: InputEventKey) -> int:
+	if key_event.echo or not key_event.is_command_or_control_pressed():
+		return HISTORY_DIRECTION_NONE
+	if key_event.keycode == KEY_Z:
+		return HISTORY_DIRECTION_REDO if key_event.shift_pressed else HISTORY_DIRECTION_UNDO
+	if key_event.keycode == KEY_Y:
+		return HISTORY_DIRECTION_REDO
+	return HISTORY_DIRECTION_NONE
+
+
+static func _is_delete_key(key_event: InputEventKey) -> bool:
+	if key_event.echo:
 		return false
 	return key_event.keycode == KEY_DELETE or key_event.keycode == KEY_BACKSPACE
+
+
+func _delete_selected_block() -> bool:
+	var selected_node_id: int = _workspace_state.document.selected_node_id
+	if selected_node_id == BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID:
+		return false
+	_handle_block_delete_requested(selected_node_id)
+	return true
+
+
+func _is_focus_inside() -> bool:
+	var focus_owner: Control = get_viewport().gui_get_focus_owner()
+	return focus_owner != null and (focus_owner == self or is_ancestor_of(focus_owner))
+
+
+func _is_text_field_focused() -> bool:
+	var focus_owner: Control = get_viewport().gui_get_focus_owner()
+	return focus_owner is LineEdit or focus_owner is TextEdit
 
 
 func set_palette_memory_store(palette_memory_store: BetterDotBlocksPaletteMemoryStore) -> void:
@@ -548,6 +587,10 @@ func _handle_block_selected(node_id: int) -> void:
 		return
 	_workspace_state.document.selected_node_id = node_id
 	_controls.canvas_panel.update_selection_highlight(node_id)
+	# Moves keyboard focus into the block view so Delete and Ctrl+Z act on blocks, not another dock;
+	# a socket being typed in keeps its focus.
+	if is_inside_tree() and not _is_text_field_focused():
+		_controls.canvas_panel.grab_focus()
 
 
 func _handle_block_duplicate_requested(node_id: int) -> void:

@@ -161,7 +161,11 @@ func reload_blocks_from_active_script() -> void:
 
 	_bound_code_edit = active_code_edit
 	_bind_error_monitor()
-	var source_code: String = _extract_active_source_code(active_code_edit, active_script)
+	_reload_blocks_from_source(_extract_active_source_code(active_code_edit, active_script))
+
+
+## Undo can legitimately empty the editor, so this never falls back to the saved script source.
+func _reload_blocks_from_source(source_code: String) -> void:
 	var parsed_blocks: Array[BetterDotBlocksNode] = _gdscript_adapter.parse_source_into_blocks(
 		source_code,
 		_palette_catalog,
@@ -574,6 +578,8 @@ func _connect_editor_signals() -> void:
 	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
 	if is_instance_valid(workspace_view) and not workspace_view.blocks_modified.is_connected(_on_workspace_blocks_modified):
 		workspace_view.blocks_modified.connect(_on_workspace_blocks_modified)
+	if is_instance_valid(workspace_view) and not workspace_view.history_step_requested.is_connected(_on_workspace_history_step_requested):
+		workspace_view.history_step_requested.connect(_on_workspace_history_step_requested)
 
 	_connect_theme_and_settings_signals()
 
@@ -605,6 +611,8 @@ func _disconnect_editor_signals() -> void:
 	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
 	if is_instance_valid(workspace_view) and workspace_view.blocks_modified.is_connected(_on_workspace_blocks_modified):
 		workspace_view.blocks_modified.disconnect(_on_workspace_blocks_modified)
+	if is_instance_valid(workspace_view) and workspace_view.history_step_requested.is_connected(_on_workspace_history_step_requested):
+		workspace_view.history_step_requested.disconnect(_on_workspace_history_step_requested)
 
 	_disconnect_theme_and_settings_signals()
 
@@ -657,6 +665,27 @@ func _on_workspace_blocks_modified() -> void:
 		return
 	_workspace_state.mode.has_unsynced_block_changes = true
 	flush_blocks_to_code_edit()
+
+
+## Every block edit is one CodeEdit undo step (see BetterDotBlocksCodeEditPatcher), so stepping the
+## CodeEdit history and reparsing gives block view the same undo history as text view.
+func _on_workspace_history_step_requested(is_redo: bool) -> void:
+	if _workspace_state == null or not _workspace_state.mode.is_block_view:
+		return
+	if not is_instance_valid(_bound_code_edit):
+		return
+	if _has_unsynced_block_changes():
+		flush_blocks_to_code_edit()
+	var can_step: bool = _bound_code_edit.has_redo() if is_redo else _bound_code_edit.has_undo()
+	if not can_step:
+		return
+	if is_redo:
+		_bound_code_edit.redo()
+	else:
+		_bound_code_edit.undo()
+	_reload_blocks_from_source(_bound_code_edit.text)
+	if is_instance_valid(_mounted.error_monitor):
+		_mounted.error_monitor.request_validation()
 
 
 func _discover_toolbar_container(script_editor: ScriptEditor) -> HBoxContainer:
