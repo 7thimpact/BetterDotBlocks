@@ -1,6 +1,7 @@
 extends RefCounted
-## Headless checks that generated code behaves well in a running game: endless loops yield every
-## frame, timed waits end on time and survive a freed node, and Delete removes the selected block.
+## Headless checks that generated code behaves well in a running game (endless loops yield every
+## frame, timed waits end on time and survive a freed node) and that the editor stays responsive on
+## large scripts (unchanged blocks are not rebuilt) with Delete removing the selected block.
 
 const NODE_TYPE_PREFIXES: Array[String] = ["N2D", "CB2D", "N3D", "CB3D"]
 const FRAME_WAIT_STATEMENT: String = "await get_tree().process_frame"
@@ -10,6 +11,9 @@ const SHORT_WAIT_SECONDS: float = 0.05
 const LONG_WAIT_SECONDS: float = 5.0
 const TIMEOUT_TOLERANCE_MILLISECONDS: int = 1000
 const SAMPLE_SOURCE: String = "extends Node2D\n\nfunc _ready() -> void:\n\tprint(\"a\")\n\tprint(\"b\")\n"
+const TWO_FUNCTION_SOURCE: String = (
+	"extends Node2D\n\nfunc _ready() -> void:\n\tprint(\"a\")\n\nfunc _process(delta: float) -> void:\n\tpass\n"
+)
 
 var _scene_tree: SceneTree = null
 var _assert_true: Callable
@@ -33,6 +37,7 @@ func run_checks(scene_tree: SceneTree, assert_true: Callable, assert_equals: Cal
 	_verify_single_opener_detection()
 	await _verify_wait_seconds_or_until()
 	await _verify_delete_key_removes_selected_block(catalog)
+	await _verify_canvas_reuses_unchanged_blocks(catalog)
 
 
 func _verify_endless_loops_yield_every_frame(catalog: BetterDotBlocksPaletteCatalog) -> void:
@@ -142,6 +147,51 @@ func _verify_delete_key_removes_selected_block(catalog: BetterDotBlocksPaletteCa
 		function_block.structure.child_blocks.size(),
 		1,
 		"Delete with nothing selected removes nothing"
+	)
+	view.free()
+
+
+func _verify_canvas_reuses_unchanged_blocks(catalog: BetterDotBlocksPaletteCatalog) -> void:
+	var workspace: BetterDotBlocksWorkspaceState = BetterDotBlocksWorkspaceState.new()
+	catalog.populate_workspace_palette(workspace)
+	var adapter: BetterDotBlocksGdscriptAdapter = BetterDotBlocksGdscriptAdapter.new()
+	workspace.reset_document_blocks(
+		adapter.parse_source_into_blocks(TWO_FUNCTION_SOURCE, catalog),
+		adapter.get_last_highest_node_id()
+	)
+	var view: BetterDotBlocksWorkspaceView = BetterDotBlocksWorkspaceView.new()
+	_scene_tree.root.add_child(view)
+	view.initialize_workspace(workspace, catalog)
+	var canvas_panel: BetterDotBlocksCanvasPanel = view.get_canvas_panel()
+	var widgets_before: Array[BetterDotBlocksBlockWidget] = canvas_panel.get_root_block_widgets().duplicate()
+
+	view.refresh_document_view()
+	_assert_equals.call(
+		canvas_panel.get_root_block_widgets(),
+		widgets_before,
+		"Re-rendering an unchanged script keeps every block widget instead of rebuilding"
+	)
+
+	var ready_function: BetterDotBlocksNode = workspace.document.root_blocks[2]
+	var tree_editor: BetterDotBlocksTreeEditor = BetterDotBlocksTreeEditor.new()
+	tree_editor.insert_template_at_position(
+		workspace,
+		catalog.find_template_by_id(BetterDotBlocksPaletteCatalog.TEMPLATE_PRINT),
+		ready_function.identity.node_id,
+		BetterDotBlocksTreeEditor.APPEND_AT_END_INDEX,
+		catalog,
+		false
+	)
+	view.refresh_document_view()
+	var widgets_after: Array[BetterDotBlocksBlockWidget] = canvas_panel.get_root_block_widgets()
+	_assert_true.call(
+		widgets_after[1] != widgets_before[1] and widgets_after[2] == widgets_before[2],
+		"Editing one function rebuilds only that function's blocks"
+	)
+	_assert_equals.call(
+		widgets_after[1].get_child_count() > 0 and widgets_before[1].is_queued_for_deletion(),
+		true,
+		"The replaced function widget is freed, so re-renders never leak controls"
 	)
 	view.free()
 

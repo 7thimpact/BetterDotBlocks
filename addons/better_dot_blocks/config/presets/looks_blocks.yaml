@@ -5,7 +5,8 @@ BDBC: True
 #   hook applies them - ghost -> modulate.a = 1 - v/100, brightness -> modulate.rgb scaling, etc. The dropdown substitutes to the identifier.
 # COSTUMES: each costume = a single-frame animation on a child AnimatedSprite2D ('switch costume to ()' plays it); the costume list is not
 #   queryable in one line, so next/previous costume -> null.
-# BACKDROPS: the Stage node (/root/Stage) stores the current backdrop name in meta 'backdrop'; a Stage hook applies it. 3D has no stage
+# BACKDROPS: the scene tree root (get_tree().root, always present, so no autoload is needed) stores the current backdrop name in
+#   meta 'backdrop'; a stage script applies it by reading get_tree().root.get_meta("backdrop"). 3D has no stage
 #   background -> null (closest: WorldEnvironment sky).
 # LAYERS: Scratch layers -> z_index (2D only; 3D has no z-ordering -> null; front/middle/back -> z_index 4096/0/-4096).
 # SPEECH: no speech bubbles in Godot - say/think use DisplayServer TTS as the closest audible alternative (or drive a Label child);
@@ -17,7 +18,7 @@ Categories:
     N2D () (): get_node("../([INPUT,Sprite1])").set_visible(([INPUT,show]))  # wiki: toggles the visibility of a chosen sprite (or self); show -> true, hide -> false
     N2D () effect: get_meta("([INPUT,fx_ghost])", 0.0)  # reporter; effect dropdown -> the fx_<effect> meta key (see header)
     N2D () of (): (get_node("../([INPUT,Sprite1])")).get_indexed("([INPUT,position:x])")  # reporter; property dropdown -> indexed path (x position -> position:x, y position -> position:y, direction -> rotation_degrees)
-    N2D backdrop (): get_node("/root/Stage").get_meta("backdrop", "([INPUT,backdrop1])")  # reporter; the Stage's current backdrop name (meta) - the slot doubles as the menu's backdrop default/fallback
+    N2D backdrop (): get_tree().root.get_meta("backdrop", "([INPUT,backdrop1])")  # reporter; the Stage's current backdrop name (meta) - the slot doubles as the menu's backdrop default/fallback
     N2D bubble height: null  # no speech bubbles in Godot
     N2D bubble width: null  # no speech bubbles in Godot
     N2D change size by (): scale += Vector2.ONE * (([INPUT,10]) / 100.0)  # percent; 100 = natural size (no costume reference)
@@ -51,8 +52,8 @@ Categories:
     N2D show (): get_node("../([INPUT,Sprite1])").show()  # shows a sibling sprite (see header)
     N2D size: scale.x * 100.0  # reporter; assumes uniform scale (Scratch 100 = natural costume size)
     N2D stop speaking: BetterDotBlocksSpeechLibrary.stop_speaking()  # stops all Godot TTS output
-    N2D switch backdrop to (): get_node("/root/Stage").set_meta("backdrop", "([INPUT,backdrop1])")  # the Stage hook applies the backdrop named in meta 'backdrop'
-    N2D switch backdrop to () and wait: get_node("/root/Stage").set_meta("backdrop", "([INPUT,backdrop1])")  # same as switch backdrop; for the wait, also await the Stage hook's backdrop_changed signal
+    N2D switch backdrop to (): get_tree().root.set_meta("backdrop", "([INPUT,backdrop1])")  # the Stage hook applies the backdrop named in meta 'backdrop'
+    N2D switch backdrop to () and wait: get_tree().root.set_meta("backdrop", "([INPUT,backdrop1])")  # same as switch backdrop; for the wait, also await the Stage hook's backdrop_changed signal
     N2D switch costume to (): get_node("AnimatedSprite2D").play("([INPUT,costume1])")  # each costume = a single-frame animation on the child AnimatedSprite2D
     N2D think (): BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hmm...])")  # same TTS as say (no thought bubble in Godot)
     N2D think () for () seconds: |  # speaks, waits, then stops TTS
@@ -68,7 +69,7 @@ Categories:
     CB2D () (): get_node("../([INPUT,Sprite1])").set_visible(([INPUT,show]))  # wiki: toggles the visibility of a chosen sprite (or self); show -> true, hide -> false
     CB2D () effect: get_meta("([INPUT,fx_ghost])", 0.0)  # reporter; effect dropdown -> the fx_<effect> meta key (see header)
     CB2D () of (): (get_node("../([INPUT,Sprite1])")).get_indexed("([INPUT,position:x])")  # reporter; property dropdown -> indexed path (x position -> position:x, y position -> position:y, direction -> rotation_degrees)
-    CB2D backdrop (): get_node("/root/Stage").get_meta("backdrop", "([INPUT,backdrop1])")  # reporter; the Stage's current backdrop name (meta) - the slot doubles as the menu's backdrop default/fallback
+    CB2D backdrop (): get_tree().root.get_meta("backdrop", "([INPUT,backdrop1])")  # reporter; the Stage's current backdrop name (meta) - the slot doubles as the menu's backdrop default/fallback
     CB2D bubble height: null  # no speech bubbles in Godot
     CB2D bubble width: null  # no speech bubbles in Godot
     CB2D change size by (): scale += Vector2.ONE * (([INPUT,10]) / 100.0)  # percent; 100 = natural size (no costume reference)
@@ -102,8 +103,8 @@ Categories:
     CB2D show (): get_node("../([INPUT,Sprite1])").show()  # shows a sibling sprite (see header)
     CB2D size: scale.x * 100.0  # reporter; assumes uniform scale (Scratch 100 = natural costume size)
     CB2D stop speaking: BetterDotBlocksSpeechLibrary.stop_speaking()  # stops all Godot TTS output
-    CB2D switch backdrop to (): get_node("/root/Stage").set_meta("backdrop", "([INPUT,backdrop1])")  # the Stage hook applies the backdrop named in meta 'backdrop'
-    CB2D switch backdrop to () and wait: get_node("/root/Stage").set_meta("backdrop", "([INPUT,backdrop1])")  # same as switch backdrop; for the wait, also await the Stage hook's backdrop_changed signal
+    CB2D switch backdrop to (): get_tree().root.set_meta("backdrop", "([INPUT,backdrop1])")  # the Stage hook applies the backdrop named in meta 'backdrop'
+    CB2D switch backdrop to () and wait: get_tree().root.set_meta("backdrop", "([INPUT,backdrop1])")  # same as switch backdrop; for the wait, also await the Stage hook's backdrop_changed signal
     CB2D switch costume to (): get_node("AnimatedSprite2D").play("([INPUT,costume1])")  # each costume = a single-frame animation on the child AnimatedSprite2D
     CB2D think (): BetterDotBlocksSpeechLibrary.speak_text("([INPUT,Hmm...])")  # same TTS as say (no thought bubble in Godot)
     CB2D think () for () seconds: |  # speaks, waits, then stops TTS
@@ -119,7 +120,7 @@ Categories:
     N3D () (): get_node("../([INPUT,Sprite1])").set_visible(([INPUT,show]))  # wiki: toggles the visibility of a chosen sprite (or self); show -> true, hide -> false
     N3D () effect: get_meta("([INPUT,fx_ghost])", 0.0)  # reporter; effect dropdown -> the fx_<effect> meta key (see header)
     N3D () of (): (get_node("../([INPUT,Sprite1])")).get_indexed("([INPUT,position:x])")  # reporter; property dropdown -> indexed path (x position -> position:x, y position -> position:y, direction -> rotation_degrees)
-    N3D backdrop (): get_node("/root/Stage").get_meta("backdrop", "([INPUT,backdrop1])")  # reporter; the Stage's current backdrop name (meta) - the slot doubles as the menu's backdrop default/fallback
+    N3D backdrop (): get_tree().root.get_meta("backdrop", "([INPUT,backdrop1])")  # reporter; the Stage's current backdrop name (meta) - the slot doubles as the menu's backdrop default/fallback
     N3D bubble height: null  # no speech bubbles in Godot
     N3D bubble width: null  # no speech bubbles in Godot
     N3D change size by (): scale += Vector3.ONE * (([INPUT,10]) / 100.0)  # percent as uniform scale; 100 = scale 1.0 (closest)
@@ -170,7 +171,7 @@ Categories:
     CB3D () (): get_node("../([INPUT,Sprite1])").set_visible(([INPUT,show]))  # wiki: toggles the visibility of a chosen sprite (or self); show -> true, hide -> false
     CB3D () effect: get_meta("([INPUT,fx_ghost])", 0.0)  # reporter; effect dropdown -> the fx_<effect> meta key (see header)
     CB3D () of (): (get_node("../([INPUT,Sprite1])")).get_indexed("([INPUT,position:x])")  # reporter; property dropdown -> indexed path (x position -> position:x, y position -> position:y, direction -> rotation_degrees)
-    CB3D backdrop (): get_node("/root/Stage").get_meta("backdrop", "([INPUT,backdrop1])")  # reporter; the Stage's current backdrop name (meta) - the slot doubles as the menu's backdrop default/fallback
+    CB3D backdrop (): get_tree().root.get_meta("backdrop", "([INPUT,backdrop1])")  # reporter; the Stage's current backdrop name (meta) - the slot doubles as the menu's backdrop default/fallback
     CB3D bubble height: null  # no speech bubbles in Godot
     CB3D bubble width: null  # no speech bubbles in Godot
     CB3D change size by (): scale += Vector3.ONE * (([INPUT,10]) / 100.0)  # percent as uniform scale; 100 = scale 1.0 (closest)

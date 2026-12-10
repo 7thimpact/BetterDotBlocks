@@ -179,6 +179,7 @@ class WidgetLayoutControls extends RefCounted:
 var _model: WidgetModelState = WidgetModelState.new()
 var _style: WidgetVisualStyle = WidgetVisualStyle.new()
 var _layout: WidgetLayoutControls = WidgetLayoutControls.new()
+static var _shared_monospace_font: SystemFont = null
 var _monospace_font: SystemFont = create_monospace_font()
 ## Nullable delegate bound when mounted inside BetterDotBlocksCanvasPanel for positional slot drops.
 var _canvas_drop_delegate: BetterDotBlocksCanvasPanel = null
@@ -1301,7 +1302,15 @@ func _clear_widget_children() -> void:
 		existing_child.queue_free()
 
 
+## Every block shares one font: each SystemFont does its own OS lookup and keeps its own glyph
+## cache, so a font per widget made large scripts take seconds to render.
 static func create_monospace_font() -> SystemFont:
+	if _shared_monospace_font == null:
+		_shared_monospace_font = _build_monospace_font()
+	return _shared_monospace_font
+
+
+static func _build_monospace_font() -> SystemFont:
 	var created_font: SystemFont = SystemFont.new()
 	created_font.font_names = PackedStringArray([
 		"JetBrains Mono",

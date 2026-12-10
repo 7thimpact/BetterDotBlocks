@@ -255,6 +255,8 @@ class CanvasLayoutControls extends RefCounted:
 	var block_stack: VBoxContainer = null
 	var drop_highlight_overlay: DropHighlightOverlay = null
 	var root_widgets: Array[BetterDotBlocksBlockWidget] = []
+	## Lets a re-render keep the widgets of unchanged top-level blocks instead of rebuilding them.
+	var render_signatures_by_root_widget: Dictionary = {}
 	var error_display: BetterDotBlocksCanvasErrorDisplay = BetterDotBlocksCanvasErrorDisplay.new()
 
 
@@ -291,25 +293,110 @@ func render_document_blocks(
 	clear_drop_highlight()
 	_serializer.assign_line_numbers_only(root_blocks)
 	_update_target_status_strip(selected_container_node_id)
-	_clear_block_stack()
-
 	if _layout.block_stack == null:
 		return
-	var block_stack: VBoxContainer = _layout.block_stack
+	var reusable_widgets_by_signature: Dictionary = _collect_reusable_root_widgets()
+	_layout.root_widgets.clear()
+	var ordered_children: Array[Control] = []
 	for block_node: BetterDotBlocksNode in root_blocks:
 		if block_node.structure.is_blank_line:
-			block_stack.add_child(
+			ordered_children.append(
 				BetterDotBlocksBlockWidget.create_blank_line_spacer(_scale_fraction, block_node)
 			)
 			continue
-		var block_widget: BetterDotBlocksBlockWidget = _create_root_block_widget(
+		var block_widget: BetterDotBlocksBlockWidget = _take_or_create_root_widget(
 			block_node,
-			selected_container_node_id
+			reusable_widgets_by_signature
 		)
 		_layout.root_widgets.append(block_widget)
-		block_stack.add_child(block_widget)
-
+		ordered_children.append(block_widget)
+	_replace_block_stack_children(ordered_children)
 	_schedule_gutter_refresh()
+
+
+## Kept widgets stay in the tree and are only reordered: detaching them would send tree
+## notifications through every nested control, which is most of a large script's render cost.
+func _replace_block_stack_children(ordered_children: Array[Control]) -> void:
+	var block_stack: VBoxContainer = _layout.block_stack
+	var kept_children: Dictionary = {}
+	for ordered_child: Control in ordered_children:
+		kept_children[ordered_child] = true
+	for existing_child: Node in block_stack.get_children():
+		if kept_children.has(existing_child):
+			continue
+		block_stack.remove_child(existing_child)
+		existing_child.queue_free()
+	for child_index: int in ordered_children.size():
+		var ordered_child: Control = ordered_children[child_index]
+		if ordered_child.get_parent() == null:
+			block_stack.add_child(ordered_child)
+		block_stack.move_child(ordered_child, child_index)
+
+
+## Large scripts are mostly untouched functions, so rebuilding only changed top-level blocks keeps
+## each edit fast. Theme and scale are part of the signature, so a restyle still rebuilds everything.
+func _take_or_create_root_widget(
+	block_node: BetterDotBlocksNode,
+	reusable_widgets_by_signature: Dictionary
+) -> BetterDotBlocksBlockWidget:
+	var render_signature: String = _compute_render_signature(block_node)
+	if reusable_widgets_by_signature.has(render_signature):
+		var reused_widget: BetterDotBlocksBlockWidget = reusable_widgets_by_signature[render_signature]
+		reusable_widgets_by_signature.erase(render_signature)
+		reused_widget.update_selected_node_highlight(
+			_last_selected_node_id,
+			_last_selected_container_node_id
+		)
+		_layout.render_signatures_by_root_widget[reused_widget] = render_signature
+		return reused_widget
+	var created_widget: BetterDotBlocksBlockWidget = _create_root_block_widget(
+		block_node,
+		_last_selected_container_node_id
+	)
+	_layout.render_signatures_by_root_widget[created_widget] = render_signature
+	return created_widget
+
+
+func _collect_reusable_root_widgets() -> Dictionary:
+	var reusable_widgets_by_signature: Dictionary = {}
+	for root_widget: BetterDotBlocksBlockWidget in _layout.root_widgets:
+		if not is_instance_valid(root_widget) or root_widget.is_queued_for_deletion():
+			continue
+		var render_signature: String = str(_layout.render_signatures_by_root_widget.get(root_widget, ""))
+		if render_signature.is_empty() or reusable_widgets_by_signature.has(render_signature):
+			continue
+		reusable_widgets_by_signature[render_signature] = root_widget
+	_layout.render_signatures_by_root_widget.clear()
+	return reusable_widgets_by_signature
+
+
+func _compute_render_signature(block_node: BetterDotBlocksNode) -> String:
+	var signature_parts: PackedStringArray = [str(_is_dark_theme), str(_scale_fraction)]
+	BetterDotBlocksCanvasPanel.append_node_signature_parts(block_node, signature_parts)
+	return "|".join(signature_parts)
+
+
+## Object ids are included so a reparsed tree (new node objects) never reuses widgets bound to old ones.
+static func append_node_signature_parts(
+	block_node: BetterDotBlocksNode,
+	signature_parts: PackedStringArray
+) -> void:
+	signature_parts.append(str(block_node.get_instance_id()))
+	signature_parts.append(block_node.identity.template_id)
+	signature_parts.append(block_node.identity.category_id)
+	signature_parts.append(str(block_node.content.shape_kind) + ":" + str(block_node.content.value_kind))
+	signature_parts.append(block_node.content.code_pattern)
+	signature_parts.append("\u001f".join(block_node.content.label_segments))
+	signature_parts.append(str(block_node.structure.has_indent_body) + str(block_node.structure.is_blank_line))
+	for socket_data: BetterDotBlocksSocketData in block_node.content.sockets:
+		signature_parts.append("(" + socket_data.placeholder_text + "\u001f" + socket_data.current_text)
+		if socket_data.has_nested_block():
+			append_node_signature_parts(socket_data.nested_block, signature_parts)
+		signature_parts.append(")")
+	signature_parts.append("{")
+	for child_block: BetterDotBlocksNode in block_node.structure.child_blocks:
+		append_node_signature_parts(child_block, signature_parts)
+	signature_parts.append("}")
 
 
 func apply_visual_theme(is_dark_theme: bool, scale_fraction: float) -> void:
@@ -887,13 +974,3 @@ func _handle_widget_duplicate_requested(node_id: int) -> void:
 
 func _handle_widget_delete_requested(node_id: int) -> void:
 	block_delete_requested.emit(node_id)
-
-
-func _clear_block_stack() -> void:
-	_layout.root_widgets.clear()
-	if _layout.block_stack == null:
-		return
-	var block_stack: VBoxContainer = _layout.block_stack
-	for existing_child: Node in block_stack.get_children():
-		block_stack.remove_child(existing_child)
-		existing_child.queue_free()
