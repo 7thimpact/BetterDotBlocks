@@ -320,6 +320,9 @@ var _last_root_blocks: Array[BetterDotBlocksNode] = []
 var _last_selected_container_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
 var _last_selected_node_id: int = BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
 var _last_multi_selected_flags_by_node_id: Dictionary = {}
+## Layout resizes every block at once; one deferred gutter refresh covers them all, instead of
+## a full marker walk per resized block (quadratic on large scripts).
+var _is_gutter_refresh_queued: bool = false
 ## Bound by the workspace view: (node_id, is_single_block_drag) -> the ids that travel with a drag.
 var drag_group_resolver: Callable = Callable()
 var _node_finder: BetterDotBlocksTreeEditor = BetterDotBlocksTreeEditor.new()
@@ -846,7 +849,7 @@ func _populate_editor_columns(editor_columns: HBoxContainer) -> void:
 		"separation",
 		BetterDotBlocksPaletteTheme.BLOCK_STACK_SPACING_PIXELS
 	)
-	block_stack.sort_children.connect(_refresh_gutter_markers)
+	block_stack.sort_children.connect(_queue_gutter_refresh)
 	root_drop_zone.add_child(block_stack)
 	_layout.block_stack = block_stack
 	_layout.error_display.attach_overlay(root_drop_zone)
@@ -1024,14 +1027,25 @@ func _create_root_block_widget(
 	block_widget.duplicate_requested.connect(_handle_widget_duplicate_requested)
 	block_widget.delete_requested.connect(_handle_widget_delete_requested)
 	block_widget.variable_typing_requested.connect(variable_typing_requested.emit)
-	block_widget.resized.connect(_schedule_gutter_refresh)
+	block_widget.resized.connect(_queue_gutter_refresh)
 	return block_widget
 
 
 func _schedule_gutter_refresh() -> void:
 	_refresh_gutter_markers()
-	if is_inside_tree():
-		call_deferred("_refresh_gutter_markers")
+	_queue_gutter_refresh()
+
+
+func _queue_gutter_refresh() -> void:
+	if _is_gutter_refresh_queued or not is_inside_tree():
+		return
+	_is_gutter_refresh_queued = true
+	_run_queued_gutter_refresh.call_deferred()
+
+
+func _run_queued_gutter_refresh() -> void:
+	_is_gutter_refresh_queued = false
+	_refresh_gutter_markers()
 
 
 func _refresh_gutter_markers() -> void:
