@@ -56,9 +56,8 @@ const TEMPLATE_COMMENT: String = "comment_line"
 const TEMPLATE_RAW_CODE: String = "raw_gdscript_line"
 const TEMPLATE_BLANK_LINE: String = "blank_line"
 
-const PRESET_DIRECTORY_PATH: String = "res://addons/better_dot_blocks/config/presets"
-const CONFIG_FILE_PATH: String = "res://addons/better_dot_blocks/config/config.yaml"
-const YAML_EXTENSION: String = "yaml"
+const CONFIG_DIRECTORY_PATH: String = "res://addons/better_dot_blocks/config"
+const YAML_EXTENSIONS: PackedStringArray = ["yaml", "yml"]
 
 var categories: Array[BetterDotBlocksPaletteCategory] = []
 var categories_by_id: Dictionary = {}
@@ -75,8 +74,7 @@ func _init() -> void:
 	_register_operator_templates()
 	_register_control_flow_templates()
 	_register_internal_structure_templates()
-	load_presets_from_directory(PRESET_DIRECTORY_PATH)
-	load_preset_file(CONFIG_FILE_PATH)
+	load_presets_from_directory(CONFIG_DIRECTORY_PATH)
 
 
 func populate_workspace_palette(workspace: BetterDotBlocksWorkspaceState) -> void:
@@ -438,11 +436,26 @@ func _store_template(template: BetterDotBlocksTemplate, show_in_palette: bool) -
 
 
 func load_presets_from_directory(directory_path: String) -> void:
+	for file_path: String in collect_preset_file_paths(directory_path):
+		load_preset_file(file_path)
+
+
+## Walks the directory recursively. Subdirectories come first so that top-level user files
+## (such as config.yaml) load last and can override blocks from the bundled presets.
+static func collect_preset_file_paths(directory_path: String) -> PackedStringArray:
+	var collected_paths: PackedStringArray = []
+	var subdirectory_names: PackedStringArray = DirAccess.get_directories_at(directory_path)
+	subdirectory_names.sort()
+	for subdirectory_name: String in subdirectory_names:
+		collected_paths.append_array(
+			collect_preset_file_paths(directory_path.path_join(subdirectory_name))
+		)
 	var file_names: PackedStringArray = DirAccess.get_files_at(directory_path)
+	file_names.sort()
 	for file_name: String in file_names:
-		if file_name.get_extension() != YAML_EXTENSION:
-			continue
-		load_preset_file(directory_path.path_join(file_name))
+		if file_name.get_extension().to_lower() in YAML_EXTENSIONS:
+			collected_paths.append(directory_path.path_join(file_name))
+	return collected_paths
 
 
 func load_preset_file(file_path: String) -> void:
@@ -454,11 +467,19 @@ func load_preset_file(file_path: String) -> void:
 		_register_preset_category_group(category_group)
 
 
+# Categories with the same title in several files merge, so presets can extend each other.
 func _register_preset_category_group(
 	category_group: BetterDotBlocksYamlParser.ParsedCategoryGroup
 ) -> void:
-	if category_group.templates.is_empty() or categories_by_id.has(category_group.category_id):
+	if category_group.templates.is_empty():
 		return
+	if not categories_by_id.has(category_group.category_id):
+		_add_preset_category(category_group)
+	for template: BetterDotBlocksTemplate in category_group.templates:
+		_store_or_replace_preset_template(template)
+
+
+func _add_preset_category(category_group: BetterDotBlocksYamlParser.ParsedCategoryGroup) -> void:
 	var category: BetterDotBlocksPaletteCategory = BetterDotBlocksPaletteCategory.new(
 		category_group.category_id,
 		category_group.display_title,
@@ -469,8 +490,22 @@ func _register_preset_category_group(
 	categories.append(category)
 	categories_by_id[category.category_id] = category
 	templates_by_category_id[category.category_id] = []
-	for template: BetterDotBlocksTemplate in category_group.templates:
+
+
+# A block redefined by a later file replaces the earlier one in place, keeping palette order.
+func _store_or_replace_preset_template(template: BetterDotBlocksTemplate) -> void:
+	var template_id: String = template.identity.template_id
+	if not templates_by_id.has(template_id):
 		_store_template(template, true)
+		return
+	var replaced_template: BetterDotBlocksTemplate = templates_by_id[template_id] as BetterDotBlocksTemplate
+	templates_by_id[template_id] = template
+	var category_bucket: Array = templates_by_category_id[template.identity.category_id]
+	var replaced_index: int = category_bucket.find(replaced_template)
+	if replaced_index < 0:
+		category_bucket.append(template)
+		return
+	category_bucket[replaced_index] = template
 
 
 func list_visible_categories_for_workspace(

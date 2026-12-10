@@ -4,6 +4,15 @@ extends RefCounted
 ## Mutates BetterDotBlocksNode trees for drag-and-drop relocation, nesting, socket drops, and YAML expansion.
 
 const APPEND_AT_END_INDEX: int = -1
+const STATEMENT_KEYWORD_PATTERN: String = (
+	"^(var|const|return|pass|break|continue|extends|class_name|signal|enum|func|static|class"
+	+ "|if|elif|else|for|while|match)\\b"
+)
+const STRING_LITERAL_PATTERN: String = "\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'"
+# Matches "=", ":=" and "+=" style assignments while leaving "==", "!=", "<=" and ">=" alone.
+const ASSIGNMENT_OPERATOR_PATTERN: String = "(?<![=!<>])=(?!=)"
+const ANNOTATION_PREFIX: String = "@"
+const COMMENT_PREFIX: String = "#"
 
 
 class LocatedBlockParent extends RefCounted:
@@ -34,14 +43,19 @@ func insert_template_at_position(
 	template: BetterDotBlocksTemplate,
 	target_container_node_id: int,
 	insertion_index: int,
-	palette_catalog: BetterDotBlocksPaletteCatalog = null
+	palette_catalog: BetterDotBlocksPaletteCatalog = null,
+	can_redirect_to_selected_container: bool = true
 ) -> Array[BetterDotBlocksNode]:
 	var inserted_nodes: Array[BetterDotBlocksNode] = []
 	if workspace == null or template == null:
 		return inserted_nodes
 
+	# Positional drops name their exact list, so only click-insertion follows the selected target.
 	var effective_container_id: int = target_container_node_id
-	if effective_container_id == BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID:
+	var is_top_level_target: bool = (
+		effective_container_id == BetterDotBlocksWorkspaceState.NO_SELECTED_CONTAINER_NODE_ID
+	)
+	if is_top_level_target and can_redirect_to_selected_container:
 		effective_container_id = workspace.document.selected_container_node_id
 
 	var target_list: Array[BetterDotBlocksNode] = _resolve_insertion_list(
@@ -119,9 +133,39 @@ func drop_template_into_socket(
 ) -> bool:
 	if workspace == null or template == null:
 		return false
-	var temporary_node: BetterDotBlocksNode = BetterDotBlocksNode.create_from_template(0, template)
-	var expression_text: String = BetterDotBlocksGdscriptSerializer.format_block_code(temporary_node)
+	var expression_text: String = format_template_code(template)
+	if not can_serve_as_socket_expression(expression_text):
+		return false
 	return update_socket_value(workspace, target_node_id, target_socket_index, expression_text)
+
+
+static func format_template_code(template: BetterDotBlocksTemplate) -> String:
+	var temporary_node: BetterDotBlocksNode = BetterDotBlocksNode.create_from_template(0, template)
+	return BetterDotBlocksGdscriptSerializer.format_block_code(temporary_node)
+
+
+# Statements such as declarations, assignments and control flow would produce invalid GDScript
+# inside another block's socket, so only expression-shaped code may be dropped there.
+static func can_serve_as_socket_expression(code_text: String) -> bool:
+	var trimmed_code: String = code_text.strip_edges()
+	if trimmed_code.is_empty() or trimmed_code.contains("\n"):
+		return false
+	if trimmed_code.begins_with(ANNOTATION_PREFIX) or trimmed_code.begins_with(COMMENT_PREFIX):
+		return false
+	if _matches_pattern(STATEMENT_KEYWORD_PATTERN, trimmed_code):
+		return false
+	var code_without_strings: String = _strip_string_literals(trimmed_code)
+	return not _matches_pattern(ASSIGNMENT_OPERATOR_PATTERN, code_without_strings)
+
+
+static func _matches_pattern(pattern: String, subject_text: String) -> bool:
+	var compiled_pattern: RegEx = RegEx.create_from_string(pattern)
+	return compiled_pattern.search(subject_text) != null
+
+
+static func _strip_string_literals(code_text: String) -> String:
+	var string_pattern: RegEx = RegEx.create_from_string(STRING_LITERAL_PATTERN)
+	return string_pattern.sub(code_text, "\"\"", true)
 
 
 func drop_existing_node_into_socket(
@@ -141,6 +185,8 @@ func drop_existing_node_into_socket(
 	if _contains_descendant_id(dragged_node, target_node_id):
 		return false
 	var expression_text: String = BetterDotBlocksGdscriptSerializer.format_block_code(dragged_node)
+	if not can_serve_as_socket_expression(expression_text):
+		return false
 	if not update_socket_value(workspace, target_node_id, target_socket_index, expression_text):
 		return false
 	delete_node_by_id(workspace, dragged_node_id)
@@ -209,21 +255,6 @@ func delete_node_by_id(
 		workspace.document.selected_node_id = BetterDotBlocksWorkspaceState.NO_SELECTED_NODE_ID
 	workspace.mode.has_unsynced_block_changes = true
 	return true
-
-
-func move_node_within_parent(
-	workspace: BetterDotBlocksWorkspaceState,
-	target_node_id: int,
-	direction_offset: int
-) -> bool:
-	var was_moved: bool = _move_in_list_recursive(
-		workspace.document.root_blocks,
-		target_node_id,
-		direction_offset
-	)
-	if was_moved:
-		workspace.mode.has_unsynced_block_changes = true
-	return was_moved
 
 
 func find_node_by_id(
@@ -407,38 +438,4 @@ func _remove_from_list_recursive(
 			continue
 		if _remove_from_list_recursive(candidate.structure.child_blocks, target_node_id):
 			return true
-	return false
-
-
-func _move_in_list_recursive(
-	blocks: Array[BetterDotBlocksNode],
-	target_node_id: int,
-	direction_offset: int
-) -> bool:
-	for block_index: int in range(blocks.size()):
-		var candidate: BetterDotBlocksNode = blocks[block_index]
-		if candidate.identity.node_id == target_node_id:
-			return _swap_with_visible_neighbor(blocks, block_index, direction_offset)
-		if not candidate.structure.has_indent_body:
-			continue
-		if _move_in_list_recursive(candidate.structure.child_blocks, target_node_id, direction_offset):
-			return true
-	return false
-
-
-func _swap_with_visible_neighbor(
-	blocks: Array[BetterDotBlocksNode],
-	source_index: int,
-	direction_offset: int
-) -> bool:
-	var source_node: BetterDotBlocksNode = blocks[source_index]
-	var step: int = 1 if direction_offset >= 0 else -1
-	var neighbor_index: int = source_index + step
-	while neighbor_index >= 0 and neighbor_index < blocks.size():
-		var neighbor_node: BetterDotBlocksNode = blocks[neighbor_index]
-		if not neighbor_node.structure.is_blank_line:
-			blocks[source_index] = neighbor_node
-			blocks[neighbor_index] = source_node
-			return true
-		neighbor_index += step
 	return false

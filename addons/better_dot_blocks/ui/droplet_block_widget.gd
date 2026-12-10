@@ -10,23 +10,22 @@ signal block_selected(node_id: int)
 signal duplicate_requested(node_id: int)
 signal delete_requested(node_id: int)
 signal container_target_toggled(node_id: int)
-signal move_requested(node_id: int, direction_offset: int)
-signal template_dropped_into_container(template_id: String, container_node_id: int)
 
 const DRAG_KIND_KEY: String = "drag_kind"
 const DRAG_KIND_PALETTE_TEMPLATE: String = "palette_template"
 const DRAG_KIND_CANVAS_BLOCK: String = "canvas_block"
 const DRAG_TEMPLATE_ID_KEY: String = "template_id"
 const DRAG_NODE_ID_KEY: String = "node_id"
+## True when the dragged block's code is a valid expression and may therefore fill a socket.
 const DRAG_IS_VALUE_BLOCK_KEY: String = "is_value_block"
 const DRAG_HAS_INDENT_BODY_KEY: String = "has_indent_body"
+const DRAG_GRAB_OFFSET_KEY: String = "grab_offset_pixels"
 
 const COMMENT_TEMPLATE_ID: String = "comment_line"
 const COMMENT_CATEGORY_ID: String = "comment"
 
 const MINIMUM_POLYGON_VERTEX_COUNT: int = 3
 const INDENT_BODY_EXTRA_OFFSET_PIXELS: int = 4
-const BLANK_LINE_SPACER_HEIGHT_PIXELS: float = 12.0
 const HALF_EXTENT_FRACTION: float = 0.5
 const DRAG_PREVIEW_OPACITY_FRACTION: float = 0.85
 
@@ -66,6 +65,8 @@ class DropletSocketInput extends LineEdit:
 	var _is_drop_highlighted: bool = false
 	var _normal_style: StyleBoxFlat = null
 	var _drop_highlight_style: StyleBoxFlat = null
+	## Nullable until configured; receives drops the socket rejects so sockets never block line drops.
+	var _owner_widget: BetterDotBlocksBlockWidget = null
 
 	func configure_socket_drop_target(
 		owner_node_id: int,
@@ -79,11 +80,14 @@ class DropletSocketInput extends LineEdit:
 		_drop_highlight_style = drop_highlight_style
 		mouse_exited.connect(_clear_drop_highlight)
 
+	func bind_owner_widget(owner_widget: BetterDotBlocksBlockWidget) -> void:
+		_owner_widget = owner_widget
+
 	func _notification(what_notification: int) -> void:
 		if what_notification == NOTIFICATION_DRAG_END:
 			_clear_drop_highlight()
 
-	func _can_drop_data(_at_position: Vector2, drag_data: Variant) -> bool:
+	func _can_drop_data(at_position: Vector2, drag_data: Variant) -> bool:
 		var can_accept: bool = BetterDotBlocksBlockWidget.can_drop_payload_into_socket(
 			drag_data,
 			_owner_node_id
@@ -91,7 +95,10 @@ class DropletSocketInput extends LineEdit:
 		_set_drop_highlighted(can_accept)
 		if can_accept:
 			socket_drop_hover_entered.emit()
-		return can_accept
+			return true
+		if not is_instance_valid(_owner_widget):
+			return false
+		return _owner_widget.can_accept_canvas_drop_at(get_global_transform() * at_position, drag_data)
 
 	func _drop_data(at_position: Vector2, drag_data: Variant) -> void:
 		var can_accept: bool = BetterDotBlocksBlockWidget.can_drop_payload_into_socket(
@@ -99,10 +106,11 @@ class DropletSocketInput extends LineEdit:
 			_owner_node_id
 		)
 		_clear_drop_highlight()
-		if not can_accept or typeof(drag_data) != TYPE_DICTIONARY:
+		if can_accept:
+			payload_dropped_into_socket.emit(drag_data as Dictionary, _socket_index)
 			return
-		var payload: Dictionary = drag_data as Dictionary
-		payload_dropped_into_socket.emit(payload, _socket_index)
+		if is_instance_valid(_owner_widget):
+			_owner_widget.accept_canvas_drop_at(get_global_transform() * at_position, drag_data)
 
 	func _set_drop_highlighted(should_highlight: bool) -> void:
 		if _is_drop_highlighted == should_highlight:
@@ -154,7 +162,7 @@ var _style: WidgetVisualStyle = WidgetVisualStyle.new()
 var _layout: WidgetLayoutControls = WidgetLayoutControls.new()
 var _monospace_font: SystemFont = create_monospace_font()
 ## Nullable delegate bound when mounted inside BetterDotBlocksCanvasPanel for positional slot drops.
-var _canvas_drop_delegate: Control = null
+var _canvas_drop_delegate: BetterDotBlocksCanvasPanel = null
 
 
 func _init() -> void:
@@ -225,7 +233,7 @@ func configure_for_canvas_node(
 	queue_redraw()
 
 
-func bind_canvas_drop_delegate(delegate_control: Control) -> void:
+func bind_canvas_drop_delegate(delegate_control: BetterDotBlocksCanvasPanel) -> void:
 	_canvas_drop_delegate = delegate_control
 	for child_widget: BetterDotBlocksBlockWidget in _layout.child_widgets:
 		child_widget.bind_canvas_drop_delegate(delegate_control)
@@ -341,6 +349,15 @@ func collect_line_markers(markers: Array[LineNumberMarker]) -> void:
 	markers.append(marker)
 	for child_widget: BetterDotBlocksBlockWidget in _layout.child_widgets:
 		child_widget.collect_line_markers(markers)
+	_collect_blank_line_markers(markers)
+
+
+func _collect_blank_line_markers(markers: Array[LineNumberMarker]) -> void:
+	if _layout.child_stack == null:
+		return
+	for stack_child: Node in _layout.child_stack.get_children():
+		if stack_child is BetterDotBlocksBlankLineSpacer:
+			(stack_child as BetterDotBlocksBlankLineSpacer).collect_line_marker(markers)
 
 
 func collect_transition_snapshots(
@@ -406,6 +423,8 @@ static func can_drop_payload_into_socket(drag_data: Variant, socket_owner_node_i
 		return false
 	var drag_payload: Dictionary = drag_data as Dictionary
 	if bool(drag_payload.get(DRAG_HAS_INDENT_BODY_KEY, false)):
+		return false
+	if not bool(drag_payload.get(DRAG_IS_VALUE_BLOCK_KEY, false)):
 		return false
 	if is_canvas_block_drag_data(drag_data):
 		var dragged_node_id: int = extract_dragged_node_id(drag_data)
@@ -484,56 +503,99 @@ func _handle_canvas_mouse_button(mouse_button_event: InputEventMouseButton) -> v
 
 
 func _get_drag_data(at_position: Vector2) -> Variant:
-	var is_value_shape: bool = (
-		_model.shape_kind == BetterDotBlocksTemplate.ShapeKind.VALUE_EXPRESSION
-	)
 	if _model.is_palette_preview:
-		if _model.template_id.is_empty():
-			return null
-		_model.has_pending_press = false
-		if is_inside_tree() and _model.preview_template != null:
-			set_drag_preview(_create_palette_drag_preview(_model.preview_template))
-		return {
-			DRAG_KIND_KEY: DRAG_KIND_PALETTE_TEMPLATE,
-			DRAG_TEMPLATE_ID_KEY: _model.template_id,
-			DRAG_IS_VALUE_BLOCK_KEY: is_value_shape,
-			DRAG_HAS_INDENT_BODY_KEY: _model.has_indent_body,
-		}
+		return _begin_palette_template_drag(at_position)
+	return _begin_canvas_block_drag(at_position)
 
+
+## Public so sockets can forward drops they cannot take to the same positional canvas slot logic.
+func can_accept_canvas_drop_at(global_cursor_point: Vector2, drag_data: Variant) -> bool:
+	if _model.is_palette_preview or not is_instance_valid(_canvas_drop_delegate):
+		return false
+	return _canvas_drop_delegate.evaluate_canvas_drop(global_cursor_point, drag_data)
+
+
+func accept_canvas_drop_at(global_cursor_point: Vector2, drag_data: Variant) -> void:
+	if _model.is_palette_preview or not is_instance_valid(_canvas_drop_delegate):
+		return
+	_canvas_drop_delegate.perform_canvas_drop(global_cursor_point, drag_data)
+
+
+func _can_drop_data(at_position: Vector2, drag_data: Variant) -> bool:
+	return can_accept_canvas_drop_at(get_global_transform() * at_position, drag_data)
+
+
+func _drop_data(at_position: Vector2, drag_data: Variant) -> void:
+	accept_canvas_drop_at(get_global_transform() * at_position, drag_data)
+
+
+func _begin_palette_template_drag(at_position: Vector2) -> Variant:
+	if _model.template_id.is_empty():
+		return null
+	_model.has_pending_press = false
+	if _model.preview_template != null:
+		_show_drag_preview(_create_palette_drag_preview(_model.preview_template), at_position)
+	return _build_drag_payload(DRAG_KIND_PALETTE_TEMPLATE, at_position)
+
+
+func _begin_canvas_block_drag(at_position: Vector2) -> Variant:
 	if _model.node_id <= 0 or not _is_point_on_own_block_surface(at_position):
 		return null
 	_style.is_drag_ghost = true
 	queue_redraw()
-	if is_inside_tree() and _model.bound_node != null:
-		set_drag_preview(_create_canvas_drag_preview(_model.bound_node))
-	return {
-		DRAG_KIND_KEY: DRAG_KIND_CANVAS_BLOCK,
-		DRAG_NODE_ID_KEY: _model.node_id,
-		DRAG_IS_VALUE_BLOCK_KEY: is_value_shape,
+	if _model.bound_node != null:
+		_show_drag_preview(_create_canvas_drag_preview(_model.bound_node), at_position)
+	return _build_drag_payload(DRAG_KIND_CANVAS_BLOCK, at_position)
+
+
+func _can_serve_as_socket_value() -> bool:
+	if _model.has_indent_body:
+		return false
+	if _model.shape_kind == BetterDotBlocksTemplate.ShapeKind.VALUE_EXPRESSION:
+		return true
+	var block_code: String = ""
+	if _model.bound_node != null:
+		block_code = BetterDotBlocksGdscriptSerializer.format_block_code(_model.bound_node)
+	if _model.preview_template != null:
+		block_code = BetterDotBlocksTreeEditor.format_template_code(_model.preview_template)
+	return BetterDotBlocksTreeEditor.can_serve_as_socket_expression(block_code)
+
+
+func _build_drag_payload(drag_kind: String, grab_offset_pixels: Vector2) -> Dictionary:
+	var drag_payload: Dictionary = {
+		DRAG_KIND_KEY: drag_kind,
+		DRAG_IS_VALUE_BLOCK_KEY: _can_serve_as_socket_value(),
 		DRAG_HAS_INDENT_BODY_KEY: _model.has_indent_body,
+		DRAG_GRAB_OFFSET_KEY: grab_offset_pixels,
 	}
+	if drag_kind == DRAG_KIND_PALETTE_TEMPLATE:
+		drag_payload[DRAG_TEMPLATE_ID_KEY] = _model.template_id
+		return drag_payload
+	drag_payload[DRAG_NODE_ID_KEY] = _model.node_id
+	return drag_payload
 
 
-func _can_drop_data(at_position: Vector2, drag_data: Variant) -> bool:
-	if _model.is_palette_preview:
-		return false
-	if is_instance_valid(_canvas_drop_delegate) and _canvas_drop_delegate.has_method("evaluate_canvas_drop"):
-		var global_cursor_point: Vector2 = global_position + at_position
-		return bool(_canvas_drop_delegate.call("evaluate_canvas_drop", global_cursor_point, drag_data))
-	if not _model.has_indent_body:
-		return false
-	return is_palette_template_drag_data(drag_data)
-
-
-func _drop_data(at_position: Vector2, drag_data: Variant) -> void:
-	if _model.is_palette_preview:
+# Godot pins a drag preview's top-left corner to the cursor, so the preview is wrapped and shifted
+# back by the grab offset to keep the block under the cursor exactly where it was picked up.
+func _show_drag_preview(preview_widget: Control, grab_offset_pixels: Vector2) -> void:
+	if not is_inside_tree() or not get_viewport().gui_is_dragging():
+		preview_widget.free()
 		return
-	if is_instance_valid(_canvas_drop_delegate) and _canvas_drop_delegate.has_method("perform_canvas_drop"):
-		var global_cursor_point: Vector2 = global_position + at_position
-		_canvas_drop_delegate.call("perform_canvas_drop", global_cursor_point, drag_data)
-		return
-	if _model.has_indent_body and is_palette_template_drag_data(drag_data):
-		template_dropped_into_container.emit(extract_dragged_template_id(drag_data), _model.node_id)
+	var preview_anchor: Control = Control.new()
+	preview_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	preview_widget.position = -grab_offset_pixels
+	preview_anchor.add_child(preview_widget)
+	set_drag_preview(preview_anchor)
+
+
+static func extract_grab_offset_pixels(drag_data: Variant) -> Vector2:
+	if typeof(drag_data) != TYPE_DICTIONARY:
+		return Vector2.ZERO
+	var drag_payload: Dictionary = drag_data as Dictionary
+	var grab_offset: Variant = drag_payload.get(DRAG_GRAB_OFFSET_KEY, Vector2.ZERO)
+	if typeof(grab_offset) != TYPE_VECTOR2:
+		return Vector2.ZERO
+	return grab_offset as Vector2
 
 
 func _is_point_on_own_block_surface(local_point: Vector2) -> bool:
@@ -782,6 +844,7 @@ func _create_socket_line_edit(
 		styles_pair[0],
 		styles_pair[1]
 	)
+	socket_input.bind_owner_widget(self)
 	socket_input.payload_dropped_into_socket.connect(_handle_socket_payload_dropped)
 	socket_input.socket_drop_hover_entered.connect(_handle_socket_drop_hover_entered)
 	socket_input.focus_entered.connect(func() -> void: block_selected.emit(_model.node_id))
@@ -985,7 +1048,7 @@ func _populate_compound_children(
 ) -> void:
 	for child_node: BetterDotBlocksNode in child_blocks:
 		if child_node.structure.is_blank_line:
-			child_stack.add_child(_create_blank_line_spacer())
+			child_stack.add_child(create_blank_line_spacer(_style.scale_fraction, child_node))
 			continue
 		var child_widget: BetterDotBlocksBlockWidget = _create_nested_child_widget(
 			child_node,
@@ -1017,8 +1080,6 @@ func _create_nested_child_widget(
 	child_widget.container_target_toggled.connect(
 		func(target_id: int) -> void: container_target_toggled.emit(target_id)
 	)
-	child_widget.move_requested.connect(_forward_child_move_requested)
-	child_widget.template_dropped_into_container.connect(_forward_child_template_dropped)
 	child_widget.resized.connect(queue_redraw)
 	return child_widget
 
@@ -1040,15 +1101,16 @@ func _append_tongue_spacer() -> void:
 	_layout.tongue_spacer = tongue_spacer
 
 
-func _create_blank_line_spacer() -> Control:
-	var blank_spacer: Control = Control.new()
-	blank_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+## Shared by the canvas so top-level and nested blank lines keep one zoom-scaled height.
+static func create_blank_line_spacer(
+	scale_fraction: float,
+	blank_line_node: BetterDotBlocksNode = null
+) -> BetterDotBlocksBlankLineSpacer:
 	var spacer_height_pixels: float = BetterDotBlocksPaletteTheme.scale_pixels(
-		BLANK_LINE_SPACER_HEIGHT_PIXELS,
-		_style.scale_fraction
+		BetterDotBlocksPaletteTheme.BLANK_LINE_HEIGHT_PIXELS,
+		scale_fraction
 	)
-	blank_spacer.custom_minimum_size = Vector2(0.0, spacer_height_pixels)
-	return blank_spacer
+	return BetterDotBlocksBlankLineSpacer.new(blank_line_node, spacer_height_pixels)
 
 
 func _build_preview_sockets(
@@ -1127,8 +1189,8 @@ func _handle_socket_payload_dropped(drag_payload: Dictionary, socket_index: int)
 
 
 func _handle_socket_drop_hover_entered() -> void:
-	if is_instance_valid(_canvas_drop_delegate) and _canvas_drop_delegate.has_method("clear_drop_highlight"):
-		_canvas_drop_delegate.call("clear_drop_highlight")
+	if is_instance_valid(_canvas_drop_delegate):
+		_canvas_drop_delegate.clear_drop_highlight()
 
 
 func _forward_child_socket_edited(node_id: int, socket_index: int, updated_text: String) -> void:
@@ -1153,14 +1215,6 @@ func _forward_child_duplicate_requested(node_id: int) -> void:
 
 func _forward_child_delete_requested(node_id: int) -> void:
 	delete_requested.emit(node_id)
-
-
-func _forward_child_move_requested(node_id: int, direction_offset: int) -> void:
-	move_requested.emit(node_id, direction_offset)
-
-
-func _forward_child_template_dropped(template_id: String, container_node_id: int) -> void:
-	template_dropped_into_container.emit(template_id, container_node_id)
 
 
 func _clear_widget_children() -> void:

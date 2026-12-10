@@ -17,8 +17,6 @@ const FALLBACK_VIEWPORT_HEIGHT_PIXELS: float = 460.0
 const DEFAULT_STRETCH_RATIO_FRACTION: float = 1.0
 
 const WORKSPACE_METHOD_APPLY_THEME: String = "apply_theme_and_scale"
-const WORKSPACE_METHOD_PALETTE_WIDTH: String = "get_palette_column_width_pixels"
-const WORKSPACE_METHOD_COLLECT_SNAPSHOTS: String = "collect_visible_transition_snapshots"
 
 
 class MountedBridgeControls extends RefCounted:
@@ -60,12 +58,26 @@ func attach_to_script_editor(
 
 	var discovered_toolbar: HBoxContainer = _discover_toolbar_container(script_editor)
 	var discovered_tabs: TabContainer = _discover_tab_container(script_editor)
-	if discovered_toolbar == null or discovered_tabs == null or discovered_tabs.get_parent() == null:
+	if discovered_toolbar == null or discovered_tabs == null:
 		return false
-
 	_script_editor = script_editor
-	_toolbar_container = discovered_toolbar
-	_tab_container = discovered_tabs
+	return attach_to_editor_containers(discovered_toolbar, discovered_tabs, workspace_state, palette_catalog)
+
+
+## Mounts into an already-discovered toolbar and script TabContainer; also lets
+## headless tests drive the real toggle flow without a live ScriptEditor.
+func attach_to_editor_containers(
+	toolbar_container: HBoxContainer,
+	tab_container: TabContainer,
+	workspace_state: BetterDotBlocksWorkspaceState,
+	palette_catalog: BetterDotBlocksPaletteCatalog
+) -> bool:
+	if toolbar_container == null or tab_container == null or tab_container.get_parent() == null:
+		return false
+	if workspace_state == null or palette_catalog == null:
+		return false
+	_toolbar_container = toolbar_container
+	_tab_container = tab_container
 	_workspace_state = workspace_state
 	_palette_catalog = palette_catalog
 
@@ -85,8 +97,10 @@ func attach_to_script_editor(
 func toggle_editor_mode() -> void:
 	if _workspace_state == null:
 		return
-	_complete_active_transition_immediately()
 	var is_enabling_blocks: bool = not _workspace_state.mode.is_block_view
+	if _try_reverse_running_transition(is_enabling_blocks):
+		return
+	_complete_active_transition_immediately()
 	_switch_block_mode(is_enabling_blocks, true)
 
 
@@ -126,9 +140,7 @@ func flush_blocks_to_code_edit() -> void:
 	var serialized_source: String = _gdscript_adapter.serialize_blocks_into_source(
 		document_state.root_blocks
 	)
-	if _bound_code_edit.text != serialized_source:
-		_bound_code_edit.text = serialized_source
-		_bound_code_edit.text_changed.emit()
+	BetterDotBlocksCodeEditPatcher.apply_source_text(_bound_code_edit, serialized_source)
 	_workspace_state.mode.has_unsynced_block_changes = false
 	_is_synchronizing_code = false
 
@@ -209,6 +221,9 @@ func _switch_block_mode(
 	_disable_block_mode(is_animated_toggle)
 
 
+## The real views switch immediately in both directions; the animator is only a
+## cosmetic overlay on top, so a skipped or interrupted animation can never leave
+## the editor showing the wrong view.
 func _enable_block_mode(is_animated_toggle: bool) -> void:
 	_refresh_active_tab_metadata()
 	if not _workspace_state.mode.can_toggle_active_tab:
@@ -217,60 +232,68 @@ func _enable_block_mode(is_animated_toggle: bool) -> void:
 	if not is_instance_valid(_bound_code_edit):
 		return
 
-	var reference_bounds: Rect2 = _capture_active_viewport_bounds()
+	refresh_editor_theme_and_scale()
+	var animator: BetterDotBlocksTransitionAnimator = _resolve_playable_animator(is_animated_toggle)
+	if animator != null:
+		animator.play_freeze_transition(
+			_workspace_state,
+			_mounted.workspace_view,
+			_bound_code_edit,
+			_capture_active_viewport_bounds(),
+			_on_freeze_transition_completed
+		)
 	_workspace_state.mode.is_block_view = true
 	_update_swap_button_appearance()
-	refresh_editor_theme_and_scale()
 	reload_blocks_from_active_script()
-
-	var animator: BetterDotBlocksTransitionAnimator = _mounted.transition_animator
-	if not is_animated_toggle or not is_instance_valid(animator):
-		_apply_panel_visibility(true)
-		return
-
-	var snapshots: Array[Dictionary] = _collect_workspace_snapshots()
-	var palette_width_pixels: float = _resolve_palette_column_width_pixels()
-	if animator.can_animate_asynchronously():
-		_hide_panes_for_transition_overlay()
-	animator.play_freeze_transition(
-		_workspace_state,
-		snapshots,
-		palette_width_pixels,
-		reference_bounds,
-		_bound_code_edit,
-		_on_freeze_transition_completed
-	)
+	_apply_panel_visibility(true)
 
 
 func _disable_block_mode(is_animated_toggle: bool) -> void:
-	var reference_bounds: Rect2 = _capture_active_viewport_bounds()
-	var snapshots: Array[Dictionary] = []
-	var palette_width_pixels: float = 0.0
-	var animator: BetterDotBlocksTransitionAnimator = _mounted.transition_animator
-	if is_animated_toggle and is_instance_valid(animator):
-		snapshots = _collect_workspace_snapshots()
-		palette_width_pixels = _resolve_palette_column_width_pixels()
-
+	var animator: BetterDotBlocksTransitionAnimator = _resolve_playable_animator(is_animated_toggle)
+	if animator != null:
+		animator.play_melt_transition(
+			_workspace_state,
+			_mounted.workspace_view,
+			_bound_code_edit,
+			_capture_active_viewport_bounds(),
+			_on_melt_transition_completed
+		)
 	if _has_unsynced_block_changes():
 		flush_blocks_to_code_edit()
 
 	_workspace_state.mode.is_block_view = false
 	_update_swap_button_appearance()
+	_apply_panel_visibility(false)
+	if animator == null or not animator.is_transition_running():
+		_focus_bound_code_edit()
 
+
+func _resolve_playable_animator(is_animated_toggle: bool) -> BetterDotBlocksTransitionAnimator:
+	var animator: BetterDotBlocksTransitionAnimator = _mounted.transition_animator
 	if not is_animated_toggle or not is_instance_valid(animator):
-		_finalize_text_mode_visibility()
-		return
+		return null
+	if not animator.can_animate_asynchronously():
+		return null
+	return animator
 
-	if animator.can_animate_asynchronously():
-		_hide_panes_for_transition_overlay()
-	animator.play_melt_transition(
-		_workspace_state,
-		snapshots,
-		palette_width_pixels,
-		reference_bounds,
-		_bound_code_edit,
-		_on_melt_transition_completed
+
+func _try_reverse_running_transition(is_enabling_blocks: bool) -> bool:
+	var animator: BetterDotBlocksTransitionAnimator = _mounted.transition_animator
+	if not is_instance_valid(animator) or not animator.can_reverse_transition():
+		return false
+	if is_enabling_blocks and not _workspace_state.mode.can_toggle_active_tab:
+		return false
+	var completion_callback: Callable = (
+		_on_freeze_transition_completed
+		if is_enabling_blocks
+		else _on_melt_transition_completed
 	)
+	if not animator.reverse_transition(completion_callback):
+		return false
+	_workspace_state.mode.is_block_view = is_enabling_blocks
+	_update_swap_button_appearance()
+	_apply_panel_visibility(is_enabling_blocks)
+	return true
 
 
 func _on_freeze_transition_completed() -> void:
@@ -280,13 +303,13 @@ func _on_freeze_transition_completed() -> void:
 
 
 func _on_melt_transition_completed() -> void:
-	if _workspace_state != null and _workspace_state.mode.is_block_view:
+	if _workspace_state == null or _workspace_state.mode.is_block_view:
 		return
-	_finalize_text_mode_visibility()
-
-
-func _finalize_text_mode_visibility() -> void:
 	_apply_panel_visibility(false)
+	_focus_bound_code_edit()
+
+
+func _focus_bound_code_edit() -> void:
 	if is_instance_valid(_bound_code_edit) and _bound_code_edit.is_visible_in_tree():
 		_bound_code_edit.grab_focus()
 
@@ -295,14 +318,6 @@ func _complete_active_transition_immediately() -> void:
 	var animator: BetterDotBlocksTransitionAnimator = _mounted.transition_animator
 	if is_instance_valid(animator) and animator.is_transition_running():
 		animator.complete_transition_immediately()
-
-
-func _hide_panes_for_transition_overlay() -> void:
-	if is_instance_valid(_tab_container):
-		_tab_container.visible = false
-	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
-	if is_instance_valid(workspace_view):
-		workspace_view.visible = false
 
 
 func _handle_active_tab_switched() -> void:
@@ -396,43 +411,6 @@ func _apply_workspace_theme_and_scale() -> void:
 		workspace_view.call(WORKSPACE_METHOD_APPLY_THEME)
 
 
-func _resolve_palette_column_width_pixels() -> float:
-	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
-	if is_instance_valid(workspace_view) and workspace_view.has_method(WORKSPACE_METHOD_PALETTE_WIDTH):
-		var reported_width: Variant = workspace_view.call(WORKSPACE_METHOD_PALETTE_WIDTH)
-		if typeof(reported_width) == TYPE_FLOAT or typeof(reported_width) == TYPE_INT:
-			var width_pixels: float = float(reported_width)
-			if width_pixels > 1.0:
-				return width_pixels
-
-	var scale_fraction: float = (
-		_workspace_state.compute_effective_scale_fraction()
-		if _workspace_state != null
-		else 1.0
-	)
-	return BetterDotBlocksPaletteTheme.scale_pixels(
-		float(BetterDotBlocksPaletteTheme.PALETTE_DEFAULT_WIDTH_PIXELS),
-		scale_fraction
-	)
-
-
-func _collect_workspace_snapshots() -> Array[Dictionary]:
-	var typed_snapshots: Array[Dictionary] = []
-	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
-	if not is_instance_valid(workspace_view):
-		return typed_snapshots
-	if not workspace_view.has_method(WORKSPACE_METHOD_COLLECT_SNAPSHOTS):
-		return typed_snapshots
-	var raw_result: Variant = workspace_view.call(WORKSPACE_METHOD_COLLECT_SNAPSHOTS)
-	if typeof(raw_result) != TYPE_ARRAY:
-		return typed_snapshots
-	for raw_item: Variant in raw_result:
-		if typeof(raw_item) == TYPE_DICTIONARY:
-			var snapshot_entry: Dictionary = raw_item
-			typed_snapshots.append(snapshot_entry)
-	return typed_snapshots
-
-
 func _capture_active_viewport_bounds() -> Rect2:
 	var workspace_view: BetterDotBlocksWorkspaceView = _mounted.workspace_view
 	if is_instance_valid(workspace_view) and workspace_view.visible and workspace_view.size.x > 1.0:
@@ -464,16 +442,6 @@ func _update_workspace_viewport_sizing() -> void:
 		DEFAULT_MINIMUM_VIEWPORT_WIDTH_PIXELS,
 		DEFAULT_MINIMUM_VIEWPORT_HEIGHT_PIXELS
 	)
-
-	var animator: BetterDotBlocksTransitionAnimator = _mounted.transition_animator
-	if is_instance_valid(animator):
-		animator.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		animator.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		animator.size_flags_stretch_ratio = target_stretch_ratio_fraction
-		animator.custom_minimum_size = Vector2(
-			DEFAULT_MINIMUM_VIEWPORT_WIDTH_PIXELS,
-			DEFAULT_MINIMUM_VIEWPORT_HEIGHT_PIXELS
-		)
 
 
 func _has_unsynced_block_changes() -> bool:
@@ -543,15 +511,11 @@ func _mount_workspace_view() -> void:
 	workspace_view.initialize_workspace(_workspace_state, _palette_catalog)
 
 
+## The animator is a top-level overlay, so the split container never lays it out
+## and both real views keep their exact geometry underneath it.
 func _mount_transition_animator() -> void:
 	var animator: BetterDotBlocksTransitionAnimator = BetterDotBlocksTransitionAnimator.new()
 	animator.visible = false
-	animator.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	animator.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	animator.custom_minimum_size = Vector2(
-		DEFAULT_MINIMUM_VIEWPORT_WIDTH_PIXELS,
-		DEFAULT_MINIMUM_VIEWPORT_HEIGHT_PIXELS
-	)
 
 	var editor_column_parent: Node = _tab_container.get_parent()
 	var target_index: int = mini(
